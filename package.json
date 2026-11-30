@@ -1,0 +1,23 @@
+{
+  "name": "vid-explain-ai",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "workspaces": ["apps/web"],
+  "engines": {
+    "node": ">=24.22.3 <25"
+  },
+  "packageManager": "npm@11.8.0",
+  "scripts": {
+    "dev": "npm run dev --workspace @vid-explain/web --",
+    "build": "npm run build --workspace @vid-explain/web",
+    "start": "npm run start --workspace @vid-explain/web --",
+    "lint": "biome lint apps/web",
+    "typecheck": "npm run typecheck:web",
+    "typecheck:web": "npm run typecheck --workspace @vid-explain/web",
+    "check": "npm run lint && npm run typecheck:web"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.6.9"
+  }
+}

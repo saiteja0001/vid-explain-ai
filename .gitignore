@@ -1,0 +1,17 @@
+node_modules/
+.next/
+out/
+next-env.d.ts
+*.tsbuildinfo
+
+.env
+.env.*
+!.env.example
+.vercel/
+
+coverage/
+runs/
+public/runs/
+.remotion/
+dist/
+*.log
