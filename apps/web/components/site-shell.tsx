@@ -2,7 +2,13 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 import { siteTitle } from "@/site-title";
 
-export function SiteShell({ children }: { children: ReactNode }) {
+export function SiteShell({
+  children,
+  navigation,
+}: {
+  children: ReactNode;
+  navigation?: ReactNode;
+}) {
   return (
     <>
       <header className="site-header">
@@ -11,13 +17,17 @@ export function SiteShell({ children }: { children: ReactNode }) {
             {siteTitle}
           </Link>
           <nav aria-label="Main">
-            <Link className="navigation-link" href="/sign-in">
-              Sign in
-            </Link>
+            {navigation ?? (
+              <Link className="navigation-link" href="/sign-in">
+                Sign in
+              </Link>
+            )}
           </nav>
         </div>
       </header>
-      <main className="container" id="main">{children}</main>
+      <main className="container" id="main">
+        {children}
+      </main>
     </>
   );
 }

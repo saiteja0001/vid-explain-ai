@@ -15,7 +15,15 @@
     "lint": "biome lint apps/web",
     "typecheck": "npm run typecheck:web",
     "typecheck:web": "npm run typecheck --workspace @vid-explain/web",
-    "check": "npm run lint && npm run typecheck:web"
+    "check": "npm run lint && npm run typecheck:web",
+    "db:setup": "npm run db:setup --workspace @vid-explain/web",
+    "db:check": "npm run db:check --workspace @vid-explain/web",
+    "db:test": "npm run db:test --workspace @vid-explain/web",
+    "auth:setup": "npm run auth:setup --workspace @vid-explain/web",
+    "auth:provision": "npm run auth:provision --workspace @vid-explain/web --",
+    "auth:disable": "npm run auth:disable --workspace @vid-explain/web --",
+    "auth:recovery": "npm run auth:recovery --workspace @vid-explain/web --",
+    "auth:test": "npm run auth:test --workspace @vid-explain/web"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.9"
