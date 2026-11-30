@@ -16,7 +16,7 @@ const baseFields = {
   updatedAt: utcDate,
 };
 
-function record(fields: Document, optional: string[] = []) {
+export function record(fields: Document, optional: string[] = []) {
   const properties = { ...baseFields, ...fields };
   return {
     $jsonSchema: {

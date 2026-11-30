@@ -8,6 +8,14 @@ import {
   DatabaseFoundationError,
   verifyDatabaseFoundation,
 } from "../src/db/foundation.ts";
+import {
+  applyIdeaDraftSchema,
+  applyIdeaSuggestionSchema,
+  applyProjectSchema,
+  verifyIdeaDraftSchema,
+  verifyIdeaSuggestionSchema,
+  verifyProjectSchema,
+} from "../src/projects/migration.ts";
 
 const command = process.argv[2];
 if (command !== "setup" && command !== "check") {
@@ -25,9 +33,21 @@ if (command !== "setup" && command !== "check") {
     if (command === "setup") {
       const result = await applyDatabaseFoundation(db);
       console.log(`MongoDB foundation migration ${result}.`);
+      console.log(`MongoDB project migration ${await applyProjectSchema(db)}.`);
+      console.log(
+        `MongoDB idea draft migration ${await applyIdeaDraftSchema(db)}.`,
+      );
+      console.log(
+        `MongoDB idea suggestions migration ${await applyIdeaSuggestionSchema(db)}.`,
+      );
     } else {
       await verifyDatabaseFoundation(db, AbortSignal.timeout(10_000));
-      console.log("MongoDB foundation is ready.");
+      await verifyProjectSchema(db, AbortSignal.timeout(10_000));
+      await verifyIdeaDraftSchema(db, AbortSignal.timeout(10_000));
+      await verifyIdeaSuggestionSchema(db, AbortSignal.timeout(10_000));
+      console.log(
+        "MongoDB foundation, project, draft, and suggestion schemas are ready.",
+      );
     }
   } catch (error) {
     const message =

@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { SignOutButton } from "@/components/sign-out-button";
+import { ProjectLibrary } from "@/components/project-library";
 import { SiteShell } from "@/components/site-shell";
 import { readAdmittedSession } from "@/src/auth/runtime";
 
@@ -16,7 +17,10 @@ export default async function DashboardPage() {
       <section className="content-state">
         <h1>Dashboard</h1>
         <p>Signed in as {session.data.user.email}.</p>
-        <p>No projects yet.</p>
+        <ProjectLibrary
+          key={session.data.user.id}
+          ownerId={session.data.user.id}
+        />
       </section>
     </SiteShell>
   );

@@ -120,6 +120,7 @@ h1 {
 
 .content-state h1 {
   font-size: clamp(2rem, 6vw, 4rem);
+  overflow-wrap: anywhere;
 }
 
 .intro p,
@@ -202,4 +203,120 @@ h1 {
   .workflow {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
+}
+
+.project-toolbar,
+.project-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+}
+
+.project-toolbar {
+  margin-block: 1.5rem;
+  justify-content: space-between;
+}
+
+.project-toolbar select,
+.idea-fields select,
+.idea-fields textarea {
+  padding: 0.625rem 0.875rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+}
+
+.project-list {
+  display: grid;
+  gap: 0.75rem;
+  padding: 0;
+  list-style: none;
+}
+
+.project-list li {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  padding: 1rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  background: var(--surface);
+}
+
+.project-list li > a {
+  overflow-wrap: anywhere;
+}
+
+.project-toolbar .navigation-link,
+.project-list .navigation-link,
+.idea-fields .navigation-link {
+  margin-block-start: 0;
+}
+
+.project-dialog {
+  width: min(28rem, calc(100% - 2rem));
+  padding: 1.5rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  background: var(--canvas);
+  color: var(--text);
+}
+
+.project-dialog::backdrop {
+  background: rgb(0 0 0 / 0.7);
+}
+
+.project-dialog h2,
+.idea-fields p {
+  margin: 0;
+}
+
+.idea-fields {
+  max-width: 42rem;
+}
+
+.idea-fields textarea {
+  width: 100%;
+  resize: vertical;
+}
+
+.draft-comparison dd {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  margin: 0 0 1rem;
+}
+
+.idea-panel {
+  max-width: 42rem;
+  margin-block-start: 2rem;
+  padding-block-start: 1rem;
+  border-top: 1px solid var(--border);
+}
+
+.idea-suggestions {
+  display: grid;
+  gap: 0.75rem;
+  list-style: none;
+  padding: 0;
+}
+
+.idea-suggestions li {
+  padding: 1rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  background: var(--surface);
+  overflow-wrap: anywhere;
+}
+
+.idea-suggestions h3 {
+  margin: 0 0 0.5rem;
+}
+
+.idea-fields audio {
+  max-width: 100%;
 }

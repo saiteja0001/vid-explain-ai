@@ -6,7 +6,7 @@ This file tracks implementation and verification in videxplain ai. The feature I
 
 ## Current checkpoint
 
-**F01–F04 are done.** Sign-in, the private dashboard, and operator-assisted password recovery are implemented and verified locally. Next is F05, owner-scoped project APIs. Atlas configuration is pending.
+**F01–F08 are done. F09 is next.** Creators can brainstorm in the Idea Studio, adopt a suggestion, and preview the Daniel test voice. Live provider access and Atlas verification are pending.
 
 ## How this document is maintained
 
@@ -24,10 +24,10 @@ This file tracks implementation and verification in videxplain ai. The feature I
 | F02 | MongoDB foundation | Done | Repeat setup on a development replica set and verify validators, index definitions, transaction rollback, and readiness. |
 | F03 | Invite-only account and session backend | Done | Provision approved accounts and verify cookies, throttling, sign-out, and revocation. |
 | F04 | Sign-in, recovery, and private pages | Done | Verify sign-in, route guards, and one-use operator-assisted recovery with expiration and session revocation. |
-| F05 | Owner-scoped project APIs | Planned | Verify creation, pagination, rename, and deletion, including cross-account isolation and revision conflicts. |
-| F06 | Project library UI | Planned | Load owned projects and exercise filters, pagination, empty and error states, and rename and delete actions. |
-| F07 | Idea drafts and autosave | Planned | Save editable inputs and verify revision checks, retry behavior, and preservation of unsaved edits. |
-| F08 | Idea Studio and brainstorming | Planned | Save an idea, adopt a Gemini suggestion, and preview an available voice. |
+| F05 | Owner-scoped project APIs | Done | Verify creation, pagination, rename, and deletion, including cross-account isolation and revision conflicts. |
+| F06 | Project library UI | Done | Open owned projects and verify filters, pagination, empty and error states, and rename and delete actions. [F06 verification](#f06-verification) |
+| F07 | Idea drafts and autosave | Done | Edit and save idea drafts. Verify concurrent writes, conflict resolution, and lost-response recovery. [F07 verification](#f07-verification) |
+| F08 | Idea Studio and brainstorming | Done | Verify suggestion generation and adoption, receipt recovery, and voice preview with provider fixtures. [F08 verification](#f08-verification) |
 | F09 | Storyboard generation service | Planned | Persist a validated candidate and verify bounded repair and recovery from generation failures. |
 | F10 | Storyboard and narration editor | Planned | Review schematic scenes and timing estimates and edit narration and in-frame text. |
 | F11 | Storyboard revisions and approval | Planned | Compare and restore revisions, surface stale results, and pin the exact approved storyboard. |
@@ -106,6 +106,65 @@ Sign-in and recovery coordinate through the same credential record. An overlappi
 
 **Remaining work.** Verify recovery in the hosted environment under F22. [Auth design](SYSTEM_DESIGN.md#4-authentication-and-ownership)
 
+## F05 implementation record
+
+`002-projects` adds strict validators and indexes for projects, drafts, conversations, and command receipts. The migration reuses the foundation ledger and preserves the `001-foundation` checksum. Signed-in users can list, create, read, rename, and delete their own projects. List cursors are signed and bound to the owner and filter. [Project schema](apps/web/src/projects/schema.ts) · [Project API](README.md#project-api)
+
+Create persists the project, blank draft, conversation, and retry receipt in one transaction. Renames enforce the supplied metadata revision. Empty-project deletion tombstones the project, removes its blank draft and conversation, scrubs the original create snapshot, and records a replayable 204 receipt in one transaction. Projects with content outside the empty-project boundary return 409. [Project repository](apps/web/src/projects/repository.ts)
+
+### F05 verification
+
+| Check | Evidence | Result |
+| --- | --- | --- |
+| Build and database regression | `npm run check`, `npm run build`, and `npm run db:test` | Passed |
+| Migration setup and verification | Two runs of `npm run db:setup`, followed by `npm run db:check` on disposable MongoDB Community 8.0.38 | Both migrations applied, replayed successfully, and passed verification. |
+| Production project API | `npm run auth:test` with two accounts on a disposable replica set | Passed migration gating, owner isolation, concurrent create replay, cursor binding and tamper checks, revision conflicts, populated-project deletion refusal, and empty-project deletion replay and cleanup. |
+
+**Remaining work.** Durable cleanup for populated projects is tracked with later content and media work. [Project API tests](apps/web/tests/auth.integration.test.ts)
+
+## F06 implementation record
+
+The private dashboard lists owned projects with status filters and cursor pagination. Creators can open, create, and rename projects or delete empty ones. Create and delete dialogs preserve the idempotency key when retrying an unconfirmed request. [Dashboard](apps/web/app/dashboard/page.tsx) · [Project library](apps/web/components/project-library.tsx)
+
+### F06 verification
+
+| Check | Evidence | Result |
+| --- | --- | --- |
+| Browser workflow | Headless Chrome at 390 × 844 against the production build and a disposable replica set | Passed empty state, filters, list retry, pagination, project creation, rename, and empty-project deletion. |
+| Ownership | `npm run auth:test` with two accounts on a disposable replica set | Passed owner isolation for project and draft routes, including the idea page. |
+
+## F07 implementation record
+
+The protected idea page edits a project's topic, audience, and notes. It autosaves after 800 ms of inactivity and keeps newer typing while a request runs. The creator can check whether an unconfirmed save committed and choose which version to keep when another tab saved different content. Unsaved text stays in the current tab. [Idea editor](apps/web/components/idea-editor.tsx) · [Draft API](API_DESIGN.md#implemented-f07-idea-draft-slice)
+
+`003-idea-drafts` extends the draft validator and preserves the recorded checksum of `002-projects`. A save checks the draft revision and updates the draft hash and project content revision in one transaction. [Migration](apps/web/src/projects/migration.ts) · [Repository](apps/web/src/projects/repository.ts)
+
+### F07 verification
+
+| Check | Evidence | Result |
+| --- | --- | --- |
+| Build and database setup | `npm run check`, `npm run build`, `npm run db:test`, and two runs of `npm run db:setup` followed by `npm run db:check` | Passed on Node.js 24.22.3 and a disposable MongoDB Community 8.0.38 replica set. |
+| Draft API | `npm run auth:test` against the production build | Passed migration gating, owner isolation, concurrent revision checks, and lossless text storage. |
+| Autosave | Headless Chrome at 390 × 844 | Passed autosave, explicit resolution of a newer saved version, and recovery when a save committed but its response was lost. |
+
+**Remaining work.** Hosted MongoDB verification is pending.
+
+## F08 implementation record
+
+The Idea Studio sends the creator's prompt and saved draft context to Gemini and displays three to five proposed topics with teaching angles. **Use idea** changes only the topic through draft autosave. When the draft revision advances, suggestions from the earlier revision stay visible with adoption disabled. [Idea Studio](apps/web/components/idea-suggestions.tsx) · [Provider adapters](apps/web/src/projects/providers.ts)
+
+`004-idea-suggestions` adds owner-scoped request receipts. A transaction verifies the saved draft revision and reserves the project before the provider call. An identical retry reuses its receipt. A stalled request expires to an unknown outcome. The Daniel preview route authenticates the creator, fetches voice metadata, and proxies the published MP3. [Receipt handling](apps/web/src/projects/suggestions.ts) · [Idea suggestions and voices contract](API_DESIGN.md#f08b-implementation-contract-adjustment-october-2-2026)
+
+### F08 verification
+
+| Check | Evidence | Result |
+| --- | --- | --- |
+| Build and database setup | `npm run check`, `npm run build`, `npm run db:test`, and two runs of `npm run db:setup` followed by `npm run db:check` | Passed on Node.js 24.22.3 and disposable MongoDB Community 8.0.38. |
+| Suggestions and voice API | `npm run auth:test` against the production build with Gemini and ElevenLabs fixtures | Passed two-account isolation, stale revision rejection, concurrent admission, idempotent replay, expiry, provider-error mapping, and authenticated audio proxying. |
+| Mobile Idea Studio | Headless Chrome at 390 × 844 with provider fixtures | Passed brainstorming, reload and lost-response recovery, adoption through autosave, stale result handling, and audio playback. |
+
+**Remaining work.** Verify live provider access and select an approved replacement for the legacy Daniel voice before its December 31, 2026 retirement. [Provider configuration](README.md#idea-studio)
+
 ## Earlier evidence
 
 The imported specifications and implementation addenda provide design and historical context. This checkout contains the pipeline directory structure. Earlier narrated outputs, rendering recovery, and prototype checks are recorded separately. [Prototype status](PROTOTYPE_STATUS.md) · [Project documents](README.md#project-documents)
@@ -121,4 +180,8 @@ The desktop and mobile Stitch screens are the design reference for future UI sli
 | 2026-11-30 | F03 | Added invite-only provisioning, session endpoints, throttling, and revocation | [F03 verification](#f03-verification) |
 | 2026-11-30 | F04 | Added sign-in, sign-out, and dashboard protection | [F04 verification](#f04-verification) |
 | 2026-11-30 | F04 | Completed operator-assisted password recovery | [F04 verification](#f04-verification) |
+| 2026-11-30 | F05 | Added owner-scoped project CRUD and the project migration | [F05 verification](#f05-verification) |
 | 2026-11-30 | F04 | Fixed sign-in during password recovery and refreshed the email quota after reset | [F04 verification](#f04-verification) |
+| 2026-11-30 | F06 | Added the project library, filters, pagination, and project management dialogs | [F06 verification](#f06-verification) |
+| 2026-11-30 | F07 | Added the idea editor, revision-checked autosave, conflict handling, and the draft migration | [F07 verification](#f07-verification) |
+| 2026-11-30 | F08 | Added Gemini brainstorming, recoverable suggestion requests, and ElevenLabs voice preview | [F08 verification](#f08-verification) |

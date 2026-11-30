@@ -5,17 +5,25 @@ import { siteTitle } from "@/site-title";
 export function SiteShell({
   children,
   navigation,
+  fullNavigation,
 }: {
   children: ReactNode;
   navigation?: ReactNode;
+  fullNavigation?: boolean;
 }) {
   return (
     <>
       <header className="site-header">
         <div className="container header-content">
-          <Link className="wordmark" href="/">
-            {siteTitle}
-          </Link>
+          {fullNavigation ? (
+            <a className="wordmark" href="/">
+              {siteTitle}
+            </a>
+          ) : (
+            <Link className="wordmark" href="/">
+              {siteTitle}
+            </Link>
+          )}
           <nav aria-label="Main">
             {navigation ?? (
               <Link className="navigation-link" href="/sign-in">

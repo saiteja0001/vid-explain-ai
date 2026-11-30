@@ -22,7 +22,7 @@ npm run db:setup
 npm run db:check
 ```
 
-`db:setup` applies the initial migration and can be rerun after an interruption. `db:check` and `/api/readiness` verify the migration and schema using runtime credentials. The readiness endpoint returns 503 until the database is ready. `/api/health` continues to check process liveness.
+`db:setup` applies `001-foundation`, `002-projects`, `003-idea-drafts`, and `004-idea-suggestions` and can be rerun after an interruption. `db:check` and `/api/readiness` verify the migrations and their schemas using runtime credentials. The readiness endpoint returns 503 until the database is ready. `/api/health` continues to check process liveness.
 
 Set `MONGODB_TEST_URI` to an isolated replica set with permission to create and drop temporary databases, then run `npm run db:test`. The tests generate a separate database name for each run.
 
@@ -58,6 +58,20 @@ npm run check
 npm run build
 ```
 
+## Project API
+
+After running `npm run db:setup`, signed-in creators can list, create, and rename their own projects from `/dashboard`. They can also delete empty projects. The library uses `/api/projects` and `/api/projects/{id}` with signed cursors and status filters. Create and delete require `Idempotency-Key`, and rename and delete require `expectedRevision`. Deletion returns 204 for empty projects. [Project API contract](API_DESIGN.md#5-projects-drafts-and-preferences)
+
+The runtime database account needs read and write access to `projects`, `drafts`, `conversations`, `projectCommands`, and `ideaSuggestions`, plus read access to `preferences` and `messages`. The operator applies migrations and creates indexes.
+
+Open a project to edit its topic, audience, and notes. The editor auto-saves through `/api/projects/{id}/draft` after a short pause in typing. If a save fails, use **Check saved version** to recover. When another tab has saved a different version, review it before keeping your edits or loading the saved version. Unsaved text stays in the current tab.
+
+## Idea Studio
+
+Set `GEMINI_API_KEY` in `apps/web/.env.local` to enable brainstorming. The default model is `gemini-3.5-flash-lite`. Set `GEMINI_BRAINSTORM_MODEL` to override it. **Get ideas** sends the prompt and saved topic, audience, and notes to Gemini. **Use idea** replaces the topic through the existing autosave flow. [Gemini model documentation](https://aistudio.google.com/docs/models/gemini-3.5-flash-lite)
+
+Set `ELEVENLABS_API_KEY` to load the Daniel test voice's published sample. The server supports an `ELEVENLABS_DANIEL_VOICE_ID` override for an approved test voice. Legacy Daniel is available only to eligible older accounts. ElevenLabs says access expires on December 31, 2026 and identifies Finley as its replacement. [ElevenLabs voice documentation](https://elevenlabs.io/docs/api-reference/voices/get) · [Default voice migration](https://elevenlabs.io/docs/help-center/product/voices/my-voices/what-are-default-voices)
+
 ## Application structure
 
 - `apps/web/app/` holds Next.js pages, API route handlers, and Cinema design tokens.
@@ -68,7 +82,7 @@ npm run build
 
 The Next.js workspace owns its public directory and app environment files. Local pipeline output belongs in the ignored root `runs/` directory.
 
-The private dashboard is at `/dashboard`. Owner-scoped persistence and the planned routes for project creation, idea, storyboard, video, publishing, and settings are the next foundation work.
+The private project library is at `/dashboard`, and the idea editor is at `/projects/{id}/idea`.
 
 ## Project documents
 

@@ -1,21 +1,10 @@
 import { createHmac } from "node:crypto";
 import { isIP } from "node:net";
 import type { Db } from "mongodb";
+import { incrementRateBucket } from "../db/rate-limits.ts";
 
 const windowSize = 15 * 60 * 1_000;
 const signInAction = "sign-in";
-
-type RateBucket = {
-  _id: string;
-  schemaVersion: 1;
-  createdAt: Date;
-  updatedAt: Date;
-  subjectHash: string;
-  action: string;
-  windowStart: Date;
-  count: number;
-  expiresAt: Date;
-};
 
 export class SignInRateLimitError extends Error {
   retryAfter: number;
@@ -61,29 +50,26 @@ export async function reserveSignInAttempt(
     ...subject,
     id: `rate_${hmac(`${subject.subjectHash}:${start}`).slice(0, 32)}`,
   }));
-  const buckets = db.collection<RateBucket>("rateLimitBuckets");
+  const buckets = db.collection<{ _id: string; count: number }>(
+    "rateLimitBuckets",
+  );
 
   await db.client.withSession((session) =>
     session.withTransaction(async () => {
       for (const { id, subjectHash, limit } of subjects) {
-        const bucket = await buckets.findOneAndUpdate(
-          { _id: id },
+        const count = await incrementRateBucket(
+          db,
           {
-            $inc: { count: 1 },
-            $set: { updatedAt: now },
-            $setOnInsert: {
-              schemaVersion: 1,
-              createdAt: now,
-              subjectHash,
-              action: signInAction,
-              windowStart,
-              expiresAt,
-            },
+            _id: id,
+            subjectHash,
+            action: signInAction,
+            windowStart,
+            expiresAt,
           },
-          { upsert: true, returnDocument: "after", session },
+          now,
+          session,
         );
-        if (!bucket) throw new Error("Sign-in attempt could not be recorded.");
-        if (bucket.count > limit) throw new SignInRateLimitError(expiresAt);
+        if (count > limit) throw new SignInRateLimitError(expiresAt);
       }
     }),
   );
