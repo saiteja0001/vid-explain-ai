@@ -8,6 +8,9 @@ next-env.d.ts
 .env.*
 !.env.example
 .vercel/
+.wrangler/
+*.dev.vars
+apps/media-gateway/wrangler.toml
 
 coverage/
 runs/

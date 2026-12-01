@@ -138,11 +138,26 @@ async function ensureCollection(
       predecessor,
     ]);
     if (isDeepStrictEqual(current, predecessor)) {
-      await db.command({
-        collMod: definition.name,
-        ...options,
-        writeConcern: { w: "majority" },
-      });
+      try {
+        await db.command({
+          collMod: definition.name,
+          ...options,
+          writeConcern: { w: "majority" },
+        });
+      } catch (error) {
+        if (
+          error instanceof MongoServerError &&
+          (error.code === 13 ||
+            (error.code === 8000 &&
+              error.message.includes("not allowed to do action [collMod]")))
+        ) {
+          throw new DatabaseFoundationError(
+            `MongoDB denied collMod on ${db.databaseName}.${definition.name}. Grant collMod on this collection to the account configured by MONGODB_MIGRATION_URI and rerun npm run db:setup.`,
+            { cause: error },
+          );
+        }
+        throw error;
+      }
     }
   } else {
     try {

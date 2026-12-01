@@ -721,6 +721,9 @@ export function deleteProject(
           .collection("storyboardRequests")
           .findOne(children, { session, projection: { _id: 1 } })) ||
         (await db
+          .collection("assets")
+          .findOne(children, { session, projection: { _id: 1 } })) ||
+        (await db
           .collection("messages")
           .findOne(children, { session, projection: { _id: 1 } }))
       )

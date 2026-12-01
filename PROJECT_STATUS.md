@@ -6,7 +6,7 @@ This file tracks implementation and verification in videxplain ai. The feature I
 
 ## Current checkpoint
 
-**F01–F11 are done locally. F12, private media storage and delivery, is next.** The complete storyboard workflow passed with Gemini fixtures. Atlas was verified through migration 007. Migrations 008–010 and live provider testing remain pending on the configured services.
+**F01–F12 are done locally. F13, generation jobs and orchestration, is next.** Atlas migrations through `011-private-storage` are applied and verified with the runtime account. The local production preview returned HTTP 200 from `/api/readiness`. Worker deployment and live provider and R2 verification remain pending.
 
 ## How this document is maintained
 
@@ -31,7 +31,7 @@ This file tracks implementation and verification in videxplain ai. The feature I
 | F09 | Storyboard generation service | Done | Verify validated candidate persistence, bounded repair, and recovery from generation failures with a Gemini fixture. [F09 verification](#f09-verification) |
 | F10 | Storyboard and narration editor | Done | Verified applying candidates, narration and in-frame text autosave, schematic previews, and desktop and mobile layouts. [F10 verification](#f10-verification) |
 | F11 | Storyboard revisions and approval | Done locally | Verified the revision worker, conversation, comparison and restore, immutable manual versions, and exact-version approval and recovery. [F11 verification](#f11-verification) |
-| F12 | Private media storage and delivery | Planned | Verify owner-authorized R2 access, expiration, range delivery, and handling of missing assets. |
+| F12 | Private media storage and delivery | Done locally | Verified owner-scoped assets, immutable writes, revocable links, and private range delivery with R2 fixtures. [F12 verification](#f12-verification) |
 | F13 | Generation jobs and orchestration | Planned | Verify durable Inngest dispatch, deduplication, progress, cancellation, and the single active job guard. |
 | F14 | Hosted video rendering | Planned | Render an approved storyboard to a validated MP4, measure resource use, and preserve prior outputs. |
 | F15 | Video review and export | Planned | Play saved media, select a version, approve that version, and download it. |
@@ -246,7 +246,25 @@ Approval binds the owner, candidate identity and content hash, and the exact rev
 | API and worker | `npm run db:test` and `npm run auth:test` with a production build and separate Gemini fixture worker | Passed owner isolation, manual snapshots, queue replay and expiry, revision lineage, exact approval, and restore. |
 | Browser workflow | Headless Chrome at 390 × 844 | Passed working-copy edits, saving a version, scene comparison, queued revision review, approval recovery after reload, and restore. |
 
-**Remaining work.** Apply migrations 008–010 to the configured Atlas database and verify the worker with live Gemini before hosted use. [Worker setup](README.md#storyboard-versions)
+**Remaining work.** Verify the storyboard worker with live Gemini before hosted use. [Worker setup](README.md#storyboard-versions)
+
+## F12 implementation record
+
+Migration `011-private-storage` adds the asset inventory, hashed media grants, and service nonce replay protection. A trusted producer reserves an immutable object key, conditionally uploads to private R2, then hashes a streamed readback before marking the asset ready. [Migration](apps/web/src/media/migration.ts) · [Storage service](apps/web/src/media/storage.ts)
+
+The project media screen lists owner-scoped assets and issues ten-minute preview or download links. The Cloudflare Worker rechecks authorization before each GET or HEAD, then streams the private object with single-range support. Revocation invalidates existing links. [Project media](apps/web/components/media-library.tsx) · [Media API](API_DESIGN.md#f12-implemented-media-api-checkpoint--december-1-2026) · [Worker](apps/media-gateway/worker.ts)
+
+### F12 verification
+
+| Check | Evidence | Result |
+| --- | --- | --- |
+| Production build and migration replay | `npm run check`, `npm run build`, two runs of `npm run db:setup`, and `npm run db:check` | Passed on Node.js 24.22.3 and disposable MongoDB Community 8.0.38. |
+| Private asset lifecycle and R2 adapter | `npm run media:test` on a disposable replica set and storage fixtures | Three tests passed for integrity failure and recovery, immutable uploads, and range parsing. |
+| Owner API and signed gateway | `npm run db:test` and `npm run auth:test` against the production build and disposable MongoDB | Passed isolation, project deletion guard, range and HEAD handling, missing objects, HMAC replay rejection, expiry, and revocation. |
+| Project media screen | Headless Chrome at 390 and 1440 pixels with a local gateway and R2 fixture | Passed navigation, empty inventory, audio preview metadata, attachment download, and revocation of both issued links. |
+| Configured Atlas database | `npm run db:setup`, `npm run db:check`, and local production preview | Migrations 009–011 applied. Runtime schema verification passed and `/api/readiness` returned HTTP 200. |
+
+**Remaining work.** Configure the private Worker and verify delivery against live R2. [Media setup](README.md#private-project-media)
 
 ## Earlier evidence
 
@@ -274,3 +292,5 @@ The desktop and mobile Stitch screens are the design reference for future UI sli
 | 2026-12-01 | F02–F10 | Applied the remaining migrations to the configured Atlas database and verified runtime readiness | [F02 verification](#f02-verification) |
 | 2026-12-01 | F11a | Added scene-scoped and global storyboard revision planning with server-computed differences | [F11a verification](#f11a-verification) |
 | 2026-12-01 | F11b1–c2 | Added durable revisions, version history and comparison, restore, snapshots, and exact-version approval with recovery | [F11 verification](#f11-verification) |
+| 2026-12-01 | F12 | Added private asset storage, the project media inventory, expiring grants, and signed Worker delivery | [F12 verification](#f12-verification) |
+| 2026-12-01 | F11–F12 | Applied Atlas migrations 009–011 after the migration account received `collMod` on `storyboards` | [F12 verification](#f12-verification) |

@@ -7,9 +7,18 @@ import { createRequire } from "node:module";
 import { test } from "node:test";
 import { setTimeout } from "node:timers/promises";
 import { Collection } from "mongodb";
+import { type MediaBucket, serveMedia } from "../../media-gateway/worker.ts";
 import { createAuthEngine, signInWithPassword } from "../src/auth/engine.ts";
 import { createDatabaseClient } from "../src/db/connection.ts";
 import { applyDatabaseFoundation } from "../src/db/foundation.ts";
+import { applyMediaSchema } from "../src/media/migration.ts";
+import {
+  type AssetKind,
+  mediaAuthorizePath,
+  type MediaMime,
+  mediaSignature,
+} from "../src/media/protocol.ts";
+import type { Asset } from "../src/media/repository.ts";
 import {
   applyIdeaDraftSchema,
   applyIdeaSuggestionSchema,
@@ -52,6 +61,7 @@ test("invite-only accounts, private sessions, throttling and revocation", async 
   const port = await availablePort();
   const origin = `http://127.0.0.1:${port}`;
   const secret = randomBytes(32).toString("hex");
+  const mediaSecret = randomBytes(32).toString("hex");
   const password = randomBytes(16).toString("hex");
   const env = {
     ...process.env,
@@ -60,6 +70,8 @@ test("invite-only accounts, private sessions, throttling and revocation", async 
     MONGODB_DATABASE: database,
     BETTER_AUTH_URL: origin,
     BETTER_AUTH_SECRET: secret,
+    MEDIA_GATEWAY_URL: origin,
+    MEDIA_SERVICE_SECRET: mediaSecret,
     NEXT_TELEMETRY_DISABLED: "1",
   };
 
@@ -366,6 +378,9 @@ test("invite-only accounts, private sessions, throttling and revocation", async 
         ({ result }) => result === "already applied",
       ),
     );
+    assert.equal((await request("/api/readiness")).status, 503);
+    assert.equal(await applyMediaSchema(db), "applied");
+    assert.equal(await applyMediaSchema(db), "already applied");
     assert.equal(await applyStoryboardSchema(db), "already applied");
     assert.equal(await applyIdeaDraftSchema(db), "already applied");
     assert.equal(await applyProjectSchema(db), "already applied");
@@ -1319,7 +1334,10 @@ test("invite-only accounts, private sessions, throttling and revocation", async 
     );
     assert.equal(manualVersion.origin, "manual");
     assert.equal(manualVersion.parentId, baseline.id);
-    assert.deepEqual(manualVersion.changedSceneIds, workingPlan.scenes.map(({ id }: { id: string }) => id));
+    assert.deepEqual(
+      manualVersion.changedSceneIds,
+      workingPlan.scenes.map(({ id }: { id: string }) => id),
+    );
     const comparisonPage = await request(`/storyboards/${manualVersion.id}`, {
       headers: { Cookie: secondCookie },
     });
@@ -1522,6 +1540,242 @@ test("invite-only accounts, private sessions, throttling and revocation", async 
     assert.equal(approvalReplay.headers.get("idempotency-replayed"), "true");
     assert.deepEqual((await approvalReplay.json()).data, approvedVersion);
     assert.equal((await readVersion(revisedVersion.id)).state, "approved");
+
+    const mediaProjectResponse = await projectRequest(
+      "",
+      "POST",
+      firstCookie,
+      { title: "Private media" },
+      randomBytes(16).toString("hex"),
+    );
+    assert.equal(mediaProjectResponse.status, 201);
+    const { data: mediaProject } = await mediaProjectResponse.json();
+    const ownerId = body.data.user.id;
+    const assetScope = { ownerId, projectId: mediaProject.id };
+    const mediaId = `ast_${"a".repeat(32)}`;
+    const captionId = `ast_${"b".repeat(32)}`;
+    const internalId = `ast_${"c".repeat(32)}`;
+    const privateAssets = db.collection<Asset>("assets");
+    const dataBytes = Uint8Array.from([1, 2, 3, 4, 5, 6, 7, 8]);
+    const mediaDigest = createHash("sha256").update(dataBytes).digest("hex");
+    const metadata = {
+      size: dataBytes.length,
+      etag: "r2-fixture",
+      httpMetadata: { contentType: "video/mp4" },
+      customMetadata: { sha256: mediaDigest },
+    };
+    const assetTime = new Date();
+    const insertMedia = (
+      _id: string,
+      kind: AssetKind,
+      contentType: MediaMime,
+      suffix: string,
+    ) =>
+      privateAssets.insertOne({
+        _id,
+        ...assetScope,
+        schemaVersion: 1,
+        kind,
+        state: "ready",
+        contentType,
+        sha256: mediaDigest,
+        objectKey: `owners/${digest(ownerId)}/projects/${mediaProject.id}/assets/${_id}.${suffix}`,
+        bytes: dataBytes.length,
+        createdAt: assetTime,
+        updatedAt: assetTime,
+        readyAt: assetTime,
+        producerFingerprint: digest(_id),
+      });
+    await insertMedia(mediaId, "video", "video/mp4", "mp4");
+    await insertMedia(captionId, "captions", "text/vtt", "vtt");
+    await insertMedia(internalId, "timeline", "application/json", "json");
+    const assetListPath = `/${mediaProject.id}/assets`;
+    assert.equal(
+      (await projectRequest(assetListPath, "GET", secondCookie)).status,
+      404,
+    );
+    assert.equal(
+      (await projectRequest(`${assetListPath}?limit=1&limit=2`)).status,
+      422,
+    );
+    const firstAssets = await (
+      await projectRequest(`${assetListPath}?limit=1`)
+    ).json();
+    assert.equal(firstAssets.data[0].id, mediaId);
+    assert.equal(firstAssets.data[0].objectKey, undefined);
+    assert.equal(firstAssets.page.nextCursor, mediaId);
+    const laterAssets = await (
+      await projectRequest(`${assetListPath}?cursor=${mediaId}`)
+    ).json();
+    assert.deepEqual(
+      laterAssets.data.map(({ id }: { id: string }) => id),
+      [captionId, internalId],
+    );
+    assert.equal(
+      (
+        await projectRequest(
+          `/${mediaProject.id}`,
+          "DELETE",
+          firstCookie,
+          { expectedRevision: 1, confirm: true },
+          randomBytes(16).toString("hex"),
+        )
+      ).status,
+      409,
+    );
+    assert.equal(
+      (
+        await request(`/projects/${mediaProject.id}/media`, {
+          headers: { Cookie: secondCookie },
+        })
+      ).status,
+      404,
+    );
+
+    const accessMedia = (
+      id: string,
+      purpose: string,
+      cookie = firstCookie,
+      source = origin,
+    ) => post(`/api/assets/${id}/access`, { purpose }, { cookie, source });
+    assert.equal(
+      (await accessMedia(mediaId, "preview", secondCookie)).status,
+      404,
+    );
+    assert.equal(
+      (await accessMedia(mediaId, "preview", firstCookie, "https://other.test"))
+        .status,
+      403,
+    );
+    assert.equal((await accessMedia(captionId, "preview")).status, 422);
+    assert.equal((await accessMedia(internalId, "download")).status, 422);
+    const issued = await accessMedia(mediaId, "preview");
+    assert.equal(issued.status, 200);
+    const { data: mediaGrant } = await issued.json();
+    assert.equal(mediaGrant.objectKey, undefined);
+    const mediaToken = new URL(mediaGrant.url).pathname.split("/").at(-1);
+    assert.ok(mediaToken);
+    const grantRow = await db
+      .collection("mediaGrants")
+      .findOne({ tokenHash: digest(mediaToken) });
+    assert.ok(grantRow);
+    assert.equal(grantRow.token, undefined);
+    let objectPresent = true;
+    const bucket: MediaBucket = {
+      async head() {
+        return objectPresent ? metadata : null;
+      },
+      async get(_key, options) {
+        assert.equal(options.onlyIf.etagMatches, metadata.etag);
+        const data = options.range
+          ? dataBytes.slice(
+              options.range.offset,
+              options.range.offset + options.range.length,
+            )
+          : dataBytes;
+        return { ...metadata, body: new Response(data).body ?? undefined };
+      },
+    };
+    const gateway = (url: string, init?: RequestInit) =>
+      serveMedia(new Request(url, init), {
+        MEDIA_APP_ORIGIN: origin,
+        MEDIA_SERVICE_SECRET: mediaSecret,
+        MEDIA_BUCKET: bucket,
+      });
+    const ranged = await gateway(mediaGrant.url, {
+      headers: { Range: "bytes=2-4", Origin: origin },
+    });
+    assert.equal(ranged.status, 206);
+    assert.equal(ranged.headers.get("content-range"), "bytes 2-4/8");
+    assert.equal(ranged.headers.get("access-control-allow-origin"), origin);
+    assert.deepEqual(
+      new Uint8Array(await ranged.arrayBuffer()),
+      dataBytes.slice(2, 5),
+    );
+    for (const range of ["bytes=-2", "bytes=8-9"]) {
+      const headMedia = await gateway(mediaGrant.url, {
+        method: "HEAD",
+        headers: { Range: range },
+      });
+      assert.equal(headMedia.status, 200);
+      assert.equal(headMedia.headers.get("content-length"), "8");
+      assert.equal(headMedia.headers.get("content-range"), null);
+      assert.equal(await headMedia.text(), "");
+    }
+    assert.equal(
+      (await gateway(mediaGrant.url, { headers: { Range: "bytes=0-1,3-4" } }))
+        .status,
+      416,
+    );
+    assert.equal(
+      (
+        await gateway(mediaGrant.url, {
+          headers: { Origin: "https://other.test" },
+        })
+      ).status,
+      404,
+    );
+    const downloadGrant = (
+      await (await accessMedia(mediaId, "download")).json()
+    ).data;
+    assert.match(
+      (await gateway(downloadGrant.url)).headers.get("content-disposition") ??
+        "",
+      /^attachment;/,
+    );
+    objectPresent = false;
+    assert.equal((await gateway(mediaGrant.url)).status, 404);
+    objectPresent = true;
+    const signatureBody = JSON.stringify({ token: mediaToken, method: "GET" });
+    const nonce = crypto.randomUUID();
+    const time = String(Date.now());
+    const signedServiceRequest = {
+      method: "POST",
+      body: signatureBody,
+      headers: {
+        "Content-Type": "application/json",
+        "x-media-time": time,
+        "x-media-nonce": nonce,
+        "x-media-signature": await mediaSignature(
+          mediaSecret,
+          signatureBody,
+          time,
+          nonce,
+        ),
+      },
+    };
+    assert.equal(
+      (await request(mediaAuthorizePath, signedServiceRequest)).status,
+      200,
+    );
+    assert.equal(
+      (await request(mediaAuthorizePath, signedServiceRequest)).status,
+      404,
+    );
+    assert.equal(
+      (await post(`/api/assets/${mediaId}/revoke`, {}, { cookie: firstCookie }))
+        .status,
+      200,
+    );
+    assert.equal((await gateway(mediaGrant.url)).status, 404);
+    assert.equal((await gateway(downloadGrant.url)).status, 404);
+    const expiring = (await (await accessMedia(mediaId, "preview")).json())
+      .data;
+    await db
+      .collection("mediaGrants")
+      .updateOne(
+        { tokenHash: digest(new URL(expiring.url).pathname.slice(7)) },
+        { $set: { expiresAt: new Date(0) } },
+      );
+    assert.equal((await gateway(expiring.url)).status, 404);
+    const tombstoneGrant = (
+      await (await accessMedia(mediaId, "preview")).json()
+    ).data;
+    await db
+      .collection<{ _id: string }>("projects")
+      .updateOne({ _id: mediaProject.id }, { $set: { deletedAt: new Date() } });
+    assert.equal((await gateway(tombstoneGrant.url)).status, 404);
+    assert.equal((await projectRequest(assetListPath)).status, 404);
 
     const voiceList = await request("/api/voices", { headers: voiceHeaders });
     const {

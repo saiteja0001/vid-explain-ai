@@ -603,9 +603,9 @@ Same-key identical replay returns the original approval with `Idempotency-Replay
 The approval applies only to the reviewed storyboard version and stays attached to it after later edits. A new candidate needs explicit approval, including a cue-only change with the same storyHash. The review page confirms approval and retains the exact command for recovery after reload. Migration 010 is required. Rendering and video approval use later routes. [Approval route](apps/web/src/storyboards/http.ts) · [Confirmation and recovery](apps/web/components/storyboard-version-actions.tsx)
 
 
-## F12 implemented media API checkpoint — October 7, 2026
+## F12 implemented media API checkpoint — December 1, 2026
 
-The generated `design/projects.openapi.json` is the exact implemented public contract. These routes require the admitted owner's Better Auth session; mutations require the exact application Origin. Unknown/foreign/deleted subjects return 404. Responses are private/no-store and include a request ID. No public upload or provider-generation route is added.
+These routes require the admitted owner's Better Auth session. Mutations require the exact application Origin. Unknown, foreign, or deleted subjects return 404. Responses are private/no-store and include a request ID. [Route handlers](apps/web/src/media/http.ts) · [Media gateway](apps/media-gateway/worker.ts)
 
 | Route | Request | Success |
 | --- | --- | --- |
@@ -617,7 +617,7 @@ Listing sorts immutable IDs ascending and always reapplies owner/project scope; 
 
 Errors use `{error:{code,message,requestId,retryable},meta:{requestId}}`: 401 UNAUTHENTICATED, 403 ACCESS_DISABLED/INVALID_ORIGIN, 404 NOT_FOUND, 409 ASSET_NOT_READY, 422 VALIDATION_FAILED/PREVIEW_UNAVAILABLE, and 503 STORAGE_NOT_CONFIGURED/STORAGE_UNAVAILABLE. Existing body parsing also enforces JSON type/size. A failed request does not imply missing media or authorize regeneration.
 
-The returned bearer URL is `/media/{256-bit-base64url-token}` at the configured gateway, valid for ten minutes. Gateway GET/HEAD supports single bounded, open-ended or suffix byte ranges (206); invalid/unsatisfiable ranges return 416. If-Range compares the SHA-256 ETag; mismatch returns the full object. Content-Disposition distinguishes inline and attachment. All responses use private/no-store, no-referrer and nosniff; CORS permits only the configured app origin. Requests without Origin still require the bearer token. Unauthorized/missing objects are 404; authorization/storage failures are 503. No raw R2 key appears in public JSON.
+The returned bearer URL is `/media/{256-bit-base64url-token}` at the configured gateway, valid for ten minutes. Gateway GET supports single bounded, open-ended or suffix byte ranges (206); invalid or unsatisfiable ranges return 416. If-Range compares the SHA-256 ETag; mismatch returns the full object. HEAD ignores Range and returns the full object’s headers without a body. Content-Disposition distinguishes inline and attachment. All responses use private/no-store, no-referrer and nosniff; CORS permits only the configured app origin. Requests without Origin still require the bearer token. Unauthorized/missing objects are 404; authorization/storage failures are 503. No raw R2 key appears in public JSON.
 
 Internal POST `/api/internal/media-authorize` is service-only. Body is `{token,method:"GET"|"HEAD",range?:string}` bounded to 4096 bytes. Headers `x-media-time` (milliseconds within 30 seconds), `x-media-nonce` (UUID), and `x-media-signature` authenticate HMAC-SHA256 over `POST\n/api/internal/media-authorize\nSHA256(rawBody)\ntimestamp\nnonce`. Nonces are persisted uniquely before authorization; replay fails closed. Success is `{data:{objectKey,contentType,bytes,sha256,disposition}}`, returned only to the gateway. Internal errors disclose only NOT_FOUND (404) or SERVICE_UNAVAILABLE (503). Tokens, signatures and response keys must not be logged. Secret rotation invalidates service communication until both deployments agree; existing bearer grants remain in the database.
 

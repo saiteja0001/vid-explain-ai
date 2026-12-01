@@ -1,4 +1,5 @@
 import { getApplicationDatabase } from "@/src/db/client";
+import { verifyMediaSchema } from "@/src/media/migration";
 import { verifyDatabaseFoundation } from "@/src/db/foundation";
 import {
   verifyIdeaDraftSchema,
@@ -24,6 +25,7 @@ export async function GET() {
       verifyStoryboardSchema(db, signal),
       verifyStoryboardEditorSchema(db, signal),
       verifyStoryboardVersionSchemas(db, signal),
+      verifyMediaSchema(db, signal),
     ]);
     return Response.json({ status: "ready" }, { headers });
   } catch {

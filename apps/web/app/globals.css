@@ -532,6 +532,21 @@ h1 {
   max-width: none;
   font-size: 0.9375rem;
 }
+.media-library {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 19rem), 1fr));
+  gap: 1rem;
+  list-style: none;
+  padding: 0;
+}
+.media-asset .navigation-link {
+  margin-block-start: 0.75rem;
+}
+.media-asset :is(video, audio, img) {
+  display: block;
+  max-width: 100%;
+  margin-block-start: 0.75rem;
+}
 .studio-heading {
   margin-block-end: 1.5rem;
 }

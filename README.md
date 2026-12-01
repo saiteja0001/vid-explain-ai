@@ -22,7 +22,7 @@ npm run db:setup
 npm run db:check
 ```
 
-`db:setup` applies the installed migrations through `010-storyboard-approvals` and can be rerun after an interruption. Migration 009 updates the `storyboards` validator and requires `collMod` on that collection. `db:check` and `/api/readiness` verify the schema using runtime credentials.
+`db:setup` applies the installed migrations through `011-private-storage` and can be rerun after an interruption. Migration 009 updates the `storyboards` validator and requires `collMod` on that collection. `db:check` and `/api/readiness` verify the schema using runtime credentials.
 
 Set `MONGODB_TEST_URI` to an isolated replica set with permission to create and drop temporary databases, then run `npm run db:test`. The tests generate a separate database name for each run.
 
@@ -84,10 +84,19 @@ Run `npm run storyboard:worker` alongside the app to process AI revision request
 
 Use **Save edited version** to freeze a validated working copy. From a current version, request a whole-storyboard or scene-specific revision. Open the result to compare it with its parent. **Restore this version** copies an earlier version into the working draft after confirmation. **Approve storyboard** records approval of the exact reviewed version. [Storyboard revision and approval contracts](API_DESIGN.md#f11b1-implemented-revision-api)
 
+## Private project media
+
+Open **Project media** from the idea or storyboard page to see the project's assets. Ready browser-compatible assets support expiring preview or download links. **Revoke media links** invalidates existing links for that asset. The inventory remains empty until an internal producer stores media for the project.
+
+For a hosted environment, apply migration 011 and give the app runtime read and write access to `assets`, `mediaGrants`, and `mediaServiceNonces`. Set `MEDIA_GATEWAY_URL` to the browser-reachable Worker origin. Generate `MEDIA_SERVICE_SECRET` with at least 32 characters and set it in both the app environment and the Worker secrets. Configure the Worker using `apps/media-gateway/wrangler.example.toml`. Set `MEDIA_APP_ORIGIN` to the exact app origin and bind the private R2 bucket as `MEDIA_BUCKET`. Keep Worker invocation logging disabled because request URLs contain bearer tokens.
+
+Set `R2_ACCOUNT_ID`, `R2_BUCKET_NAME`, `R2_ACCESS_KEY_ID`, and `R2_SECRET_ACCESS_KEY` in the trusted producer environment. The media gateway reads R2 through its Worker binding and delivers assets through short-lived links. Run `npm run media:test` with `MONGODB_TEST_URI` set to a disposable replica set to verify the storage adapter and asset lifecycle. [Media API](API_DESIGN.md#f12-implemented-media-api-checkpoint--december-1-2026) · [Worker configuration](apps/media-gateway/wrangler.example.toml)
+
 ## Application structure
 
 - `apps/web/app/` holds Next.js pages, API route handlers, and the Stitch design tokens.
 - `apps/web/components/` holds shared web UI.
+- `apps/media-gateway/` holds the private Cloudflare Worker for media delivery.
 - `src/pipeline/`, `src/providers/`, and `src/video/` are reserved for the local video pipeline, provider adapters, and Remotion components.
 - `scripts/`, `tests/`, `fixtures/`, and `examples/` are reserved for tooling, automated tests, deterministic inputs, and example topics.
 - `design/` holds the [Stitch screen index](design/SCREEN_REVIEW_INDEX.md).

@@ -28,6 +28,7 @@ import {
   applyStoryboardVersionSchemas,
   verifyStoryboardVersionSchemas,
 } from "../src/storyboards/version-migrations.ts";
+import { applyMediaSchema, verifyMediaSchema } from "../src/media/migration.ts";
 
 const command = process.argv[2];
 if (command !== "setup" && command !== "check") {
@@ -60,6 +61,9 @@ if (command !== "setup" && command !== "check") {
       );
       for (const { name, result } of await applyStoryboardVersionSchemas(db))
         console.log(`MongoDB ${name} migration ${result}.`);
+      console.log(
+        `MongoDB private media migration ${await applyMediaSchema(db)}.`,
+      );
     } else {
       await verifyDatabaseFoundation(db, AbortSignal.timeout(10_000));
       await verifyProjectSchema(db, AbortSignal.timeout(10_000));
@@ -68,8 +72,9 @@ if (command !== "setup" && command !== "check") {
       await verifyStoryboardSchema(db, AbortSignal.timeout(10_000));
       await verifyStoryboardEditorSchema(db, AbortSignal.timeout(10_000));
       await verifyStoryboardVersionSchemas(db, AbortSignal.timeout(10_000));
+      await verifyMediaSchema(db, AbortSignal.timeout(10_000));
       console.log(
-        "MongoDB foundation, project, draft, suggestion, and storyboard schemas are ready.",
+        "MongoDB foundation, project, draft, suggestion, storyboard, and media schemas are ready.",
       );
     }
   } catch (error) {

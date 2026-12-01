@@ -1,0 +1,13 @@
+name = "videxplain-media"
+main = "worker.ts"
+compatibility_date = "2026-12-01"
+
+[observability.logs]
+invocation_logs = false
+
+[vars]
+MEDIA_APP_ORIGIN = "https://studio.example.com"
+
+[[r2_buckets]]
+binding = "MEDIA_BUCKET"
+bucket_name = "replace-with-private-bucket"

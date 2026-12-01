@@ -48,6 +48,7 @@ export default async function StoryboardEditorPage({
             <nav aria-label="Project workflow" className="project-steps">
               <a href={idea}>Idea</a>
               <span aria-current="step">Storyboard</span>
+              <a href={`/projects/${id.data}/media`}>Media</a>
             </nav>
           </div>
           <StoryboardEditor

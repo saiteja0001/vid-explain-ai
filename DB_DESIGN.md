@@ -691,7 +691,7 @@ The full contentHash includes motion cues while subjectHash remains the establis
 
 ## F12 implemented storage schema — migration 011
 
-`src/storage/setup.ts` is the executable strict validator/index definition. Migration `011-private-storage` (`mig_privatestorage001`) follows approval migration 010; checksum and required indexes are checked at runtime. New collections reject additional fields and require all defined fields.
+Migration `011-private-storage` (`mig_privatestorage001`) follows approval migration 010. Runtime readiness checks its checksum, validators, and required indexes. New collections reject additional fields and require all defined fields. [Migration definition](apps/web/src/media/migration.ts)
 
 - **assets**: `_id` (`ast_` + 32 hex), ownerId, projectId, kind, state, objectKey, SHA-256, bytes (BSON int, 1–64 MiB), MIME contentType, producerFingerprint (SHA-256), createdAt, nullable readyAt. Kinds: video/preview/audio/thumbnail/alignment/timeline/captions/qa. States: staging/ready/deleting/deleted. Unique objectKey; owner/project/_id pagination index; owner/project/kind/fingerprint/state reuse index; owner/project/state cleanup index. Reuse and cleanup indexes prepare future workflows; no automatic deduplication or cleanup is claimed.
 - **mediaGrants**: `_id`, ownerId, projectId, assetId, tokenHash (SHA-256), preview/download purpose, expiresAt, nullable revokedAt. Unique tokenHash, TTL expiresAt with zero delay, owner/project/asset revocation index. Raw bearer tokens are never stored. Authorization checks expiry explicitly; TTL deletion timing is not a security boundary.
