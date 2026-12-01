@@ -7,6 +7,7 @@ import { HttpError } from "@/src/http";
 import { projectId } from "@/src/projects/contracts";
 import { getIdeaDraft, getProject } from "@/src/projects/repository";
 import { ensureStoryboardEditorSchema } from "@/src/storyboards/editor-migration";
+import { getStoryboard } from "@/src/storyboards/repository";
 
 export const metadata = { title: "Storyboard editor" };
 
@@ -28,6 +29,9 @@ export default async function StoryboardEditorPage({
       getProject(db, ownerId, id.data),
       getIdeaDraft(db, ownerId, id.data),
     ]);
+    const source = draft.sourceStoryboardId
+      ? await getStoryboard(db, ownerId, draft.sourceStoryboardId)
+      : undefined;
     return (
       <SiteShell
         workspace
@@ -50,6 +54,15 @@ export default async function StoryboardEditorPage({
             initial={draft}
             projectId={id.data}
             ownerId={ownerId}
+            source={
+              source
+                ? {
+                    id: source.id,
+                    contentHash: source.contentHash,
+                    content: source.content,
+                  }
+                : undefined
+            }
           />
         </section>
       </SiteShell>

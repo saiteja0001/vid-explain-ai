@@ -5,6 +5,7 @@ import { jsonCommand, projectApi, ProjectRequestError } from "./project-api";
 
 type ApplyCommand = {
   key: string;
+  action: "apply" | "restore";
   input: {
     storyboardId: string;
     expectedDraftRevision: number;
@@ -32,6 +33,7 @@ export function ApplyStoryboard({
   contentHash,
   revision,
   hasWorkingCopy,
+  restore = false,
 }: {
   projectId: string;
   ownerId: string;
@@ -39,6 +41,7 @@ export function ApplyStoryboard({
   contentHash: string;
   revision: number;
   hasWorkingCopy: boolean;
+  restore?: boolean;
 }) {
   const [command, setCommand] = useState<ApplyCommand | null>(null);
   const [storageReady, setStorageReady] = useState(false);
@@ -48,42 +51,53 @@ export function ApplyStoryboard({
   const [stale, setStale] = useState(false);
   const [error, setError] = useState("");
   const url = `/api/projects/${projectId}/draft`;
-  const storageKey = `videxplain:storyboard-apply:v1:${ownerId}:${projectId}`;
+  const action = restore ? "restore" : "apply";
+  const storageScope = `${ownerId}:${projectId}`;
 
   useEffect(() => {
     try {
-      const stored = sessionStorage.getItem(storageKey);
-      if (stored) {
-        const recovered = JSON.parse(stored) as ApplyCommand;
+      for (const savedAction of ["apply", "restore"] as const) {
+        const stored = sessionStorage.getItem(
+          `videxplain:storyboard-${savedAction}:v1:${storageScope}`,
+        );
+        if (!stored) continue;
+        const recovered = JSON.parse(stored) as Omit<ApplyCommand, "action"> & {
+          action?: ApplyCommand["action"];
+        };
         if (
           typeof recovered?.key !== "string" ||
+          (recovered.action !== undefined &&
+            recovered.action !== savedAction) ||
           !/^stb_[0-9a-f]{32}$/.test(recovered.input?.storyboardId) ||
           !Number.isInteger(recovered.input.expectedDraftRevision) ||
           !/^[0-9a-f]{64}$/.test(recovered.input.expectedContentHash)
         )
           throw new Error("Invalid saved apply command.");
-        setCommand(recovered);
+        setCommand({ ...recovered, action: savedAction });
+        break;
       }
       setStorageReady(true);
     } catch {
       setError("Could not load apply request recovery in this tab.");
     }
-  }, [storageKey]);
+  }, [storageScope]);
 
   async function apply() {
     if (!storageReady || pending || stale) return;
-    if (hasWorkingCopy && !confirming && !command) {
+    if ((hasWorkingCopy || restore) && !confirming && !command) {
       setConfirming(true);
       return;
     }
     const sent = command ?? {
       key: crypto.randomUUID(),
+      action,
       input: {
         storyboardId,
         expectedDraftRevision: revision,
         expectedContentHash: contentHash,
       },
     };
+    const storageKey = `videxplain:storyboard-${sent.action}:v1:${storageScope}`;
     if (!command) {
       try {
         sessionStorage.setItem(storageKey, JSON.stringify(sent));
@@ -99,7 +113,7 @@ export function ApplyStoryboard({
     let applied = false;
     try {
       const { data: receipt } = await projectApi<{ data: ApplyDraft }>(
-        `${url}/apply`,
+        `${url}/${sent.action}`,
         jsonCommand("POST", sent.input, sent.key, ownerId),
       );
       if (
@@ -168,7 +182,11 @@ export function ApplyStoryboard({
         </p>
       )}
       {confirming && !command && (
-        <p>Replace the working storyboard and its edits with this candidate?</p>
+        <p>
+          {restore
+            ? "Restore this version into the working draft? It may need review against the current idea."
+            : "Replace the working storyboard and its edits with this candidate?"}
+        </p>
       )}
       <div className="project-actions">
         {stale ? (
@@ -189,10 +207,16 @@ export function ApplyStoryboard({
             {pending
               ? "Applying…"
               : command
-                ? "Check apply request"
+                ? command.action === "restore"
+                  ? "Check restore request"
+                  : "Check apply request"
                 : confirming
-                  ? "Replace working storyboard"
-                  : "Edit this storyboard"}
+                  ? restore
+                    ? "Confirm restore"
+                    : "Replace working storyboard"
+                  : restore
+                    ? "Restore this version"
+                    : "Edit this storyboard"}
           </button>
         )}
         {confirming && !command && !stale && (

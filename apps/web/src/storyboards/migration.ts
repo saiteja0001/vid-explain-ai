@@ -2,7 +2,11 @@ import type { Db } from "mongodb";
 import { z } from "zod";
 import { bsonSchema } from "../db/bson-schema.ts";
 import { record } from "../db/foundation-schema.ts";
-import { applyMigration, verifyMigration } from "../db/migrations.ts";
+import {
+  applyMigration,
+  type Migration,
+  verifyMigration,
+} from "../db/migrations.ts";
 import {
   cacheVerification,
   verifyIdeaSuggestionSchema,
@@ -22,7 +26,7 @@ const historyIndex = {
   createdAt: -1,
   _id: -1,
 } as const;
-const migration = {
+const migration: Migration = {
   migrationName: "005-storyboard-candidates",
   migrationId: "mig_storyboards000001",
   collections: [
@@ -99,11 +103,38 @@ const migration = {
 
 export async function applyStoryboardSchema(db: Db) {
   await verifyIdeaSuggestionSchema(db);
-  return applyMigration(db, migration);
+  return applyMigration(db, candidateMigration());
 }
 
+const originalCandidateCollection = migration.collections[1];
+export const originalCandidateValidator = originalCandidateCollection.validator;
+const planProperties = originalCandidateValidator.$jsonSchema.properties;
+const plannerConfig = planProperties.plannerConfig;
+export const manualCandidateCollection = {
+  ...originalCandidateCollection,
+  validator: {
+    $jsonSchema: {
+      ...originalCandidateValidator.$jsonSchema,
+      properties: {
+        ...planProperties,
+        plannerConfig: {
+          ...plannerConfig,
+          properties: {
+            ...plannerConfig.properties,
+            provider: { enum: ["gemini", "manual"] },
+          },
+        },
+      },
+    },
+  },
+};
+const candidateMigration = () => ({
+  ...migration,
+  compatibleValidators: { storyboards: [manualCandidateCollection.validator] },
+});
+
 export function verifyStoryboardSchema(db: Db, signal?: AbortSignal) {
-  return verifyMigration(db, migration, signal);
+  return verifyMigration(db, candidateMigration(), signal);
 }
 
 export const ensureStoryboardSchema = cacheVerification(verifyStoryboardSchema);

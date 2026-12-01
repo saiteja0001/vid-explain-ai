@@ -368,11 +368,13 @@ export function applyStoryboardDraft(
     storyboardId: string;
     expectedContentHash: string;
   },
+  action: "apply" | "restore" = "apply",
 ) {
   const scope = { ownerId, projectId };
   const keyHash = hash(key);
   const requestHash = hash(
     JSON.stringify([
+      ...(action === "restore" ? [action] : []),
       input.expectedDraftRevision,
       input.storyboardId,
       input.expectedContentHash,

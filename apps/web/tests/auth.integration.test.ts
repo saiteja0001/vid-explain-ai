@@ -17,6 +17,7 @@ import {
 } from "../src/projects/migration.ts";
 import { applyStoryboardSchema } from "../src/storyboards/migration.ts";
 import { applyStoryboardEditorSchema } from "../src/storyboards/editor-migration.ts";
+import { applyStoryboardVersionSchemas } from "../src/storyboards/version-migrations.ts";
 import {
   acceptStoryboard,
   finishStoryboard,
@@ -85,6 +86,8 @@ test("invite-only accounts, private sessions, throttling and revocation", async 
   }
 
   let web: ReturnType<typeof spawn> | undefined;
+  let storyWorker: ReturnType<typeof spawn> | undefined;
+  let workerStopped: Promise<unknown[]> | undefined;
   let stopped: Promise<unknown> | undefined;
   try {
     await applyDatabaseFoundation(db);
@@ -352,6 +355,18 @@ test("invite-only accounts, private sessions, throttling and revocation", async 
     assert.equal((await request("/api/readiness")).status, 503);
     assert.equal(await applyStoryboardEditorSchema(db), "applied");
     assert.equal(await applyStoryboardEditorSchema(db), "already applied");
+    assert.equal((await request("/api/readiness")).status, 503);
+    assert.ok(
+      (await applyStoryboardVersionSchemas(db)).every(
+        ({ result }) => result === "applied",
+      ),
+    );
+    assert.ok(
+      (await applyStoryboardVersionSchemas(db)).every(
+        ({ result }) => result === "already applied",
+      ),
+    );
+    assert.equal(await applyStoryboardSchema(db), "already applied");
     assert.equal(await applyIdeaDraftSchema(db), "already applied");
     assert.equal(await applyProjectSchema(db), "already applied");
     assert.deepEqual(
@@ -987,12 +1002,20 @@ test("invite-only accounts, private sessions, throttling and revocation", async 
 
     const duplicateScenes = structuredClone(candidate.content);
     duplicateScenes.scenes[1].id = duplicateScenes.scenes[0].id;
-    const rejectedScenes = await projectRequest(ideaPath, "PATCH", firstCookie, {
-      expectedRevision: 3,
-      changes: { editablePlan: duplicateScenes },
-    });
+    const rejectedScenes = await projectRequest(
+      ideaPath,
+      "PATCH",
+      firstCookie,
+      {
+        expectedRevision: 3,
+        changes: { editablePlan: duplicateScenes },
+      },
+    );
     assert.equal(rejectedScenes.status, 422);
-    assert.deepEqual((await (await projectRequest(ideaPath)).json()).data, appliedDraft);
+    assert.deepEqual(
+      (await (await projectRequest(ideaPath)).json()).data,
+      appliedDraft,
+    );
 
     const edited = structuredClone(candidate.content);
     edited.scenes[0].narration = "";
@@ -1215,6 +1238,291 @@ test("invite-only accounts, private sessions, throttling and revocation", async 
     assert.equal((await planningBuckets.findOne({ _id: bucketId }))?.count, 10);
     assert.equal((await request("/api/voices")).status, 401);
     const voiceHeaders = { Cookie: firstCookie };
+    const versionResponse = await projectRequest(
+      "",
+      "POST",
+      secondCookie,
+      { title: "Version workflow" },
+      randomBytes(16).toString("hex"),
+    );
+    assert.equal(versionResponse.status, 201);
+    const { data: versionProject } = await versionResponse.json();
+    const versionBase = `/${versionProject.id}`;
+    const versionDraft = async () =>
+      (
+        await (
+          await projectRequest(`${versionBase}/draft`, "GET", secondCookie)
+        ).json()
+      ).data;
+    const versionPost = (
+      path: string,
+      input: unknown,
+      key = randomBytes(16).toString("hex"),
+      cookie = secondCookie,
+    ) => projectRequest(`${versionBase}/${path}`, "POST", cookie, input, key);
+    const readVersion = async (id: string) =>
+      (
+        await (
+          await request(`/api/storyboards/${id}`, {
+            headers: { Cookie: secondCookie },
+          })
+        ).json()
+      ).data;
+    assert.equal(
+      (
+        await projectRequest(`${versionBase}/draft`, "PATCH", secondCookie, {
+          expectedRevision: 1,
+          changes: { topic: "How magnets interact" },
+        })
+      ).status,
+      200,
+    );
+    const generatedVersion = (
+      await (
+        await versionPost("storyboards", { expectedDraftRevision: 2 })
+      ).json()
+    ).data;
+    const baseline = await readVersion(generatedVersion.storyboardId);
+    const applyVersion = {
+      expectedDraftRevision: 2,
+      storyboardId: baseline.id,
+      expectedContentHash: baseline.contentHash,
+    };
+    assert.equal((await versionPost("draft/apply", applyVersion)).status, 200);
+    const workingPlan = structuredClone((await versionDraft()).editablePlan);
+    workingPlan.scenes[1].title = "Classroom compass test";
+    const [opening, compass, ending] = workingPlan.scenes;
+    workingPlan.scenes = [compass, opening, { ...ending, id: "new-ending" }];
+    assert.equal(
+      (
+        await projectRequest(`${versionBase}/draft`, "PATCH", secondCookie, {
+          expectedRevision: 3,
+          changes: { editablePlan: workingPlan },
+        })
+      ).status,
+      200,
+    );
+    const working = await versionDraft();
+    const snapshotInput = {
+      expectedDraftRevision: working.revision,
+      expectedContentHash: working.contentHash,
+    };
+    const snapshotKey = randomBytes(16).toString("hex");
+    const snapshotResponse = await versionPost(
+      "storyboard-snapshots",
+      snapshotInput,
+      snapshotKey,
+    );
+    assert.equal(snapshotResponse.status, 200);
+    const manualVersion = await readVersion(
+      (await snapshotResponse.json()).data.storyboardId,
+    );
+    assert.equal(manualVersion.origin, "manual");
+    assert.equal(manualVersion.parentId, baseline.id);
+    assert.deepEqual(manualVersion.changedSceneIds, workingPlan.scenes.map(({ id }: { id: string }) => id));
+    const comparisonPage = await request(`/storyboards/${manualVersion.id}`, {
+      headers: { Cookie: secondCookie },
+    });
+    assert.equal(comparisonPage.status, 200);
+    const comparison = await comparisonPage.text();
+    assert.match(comparison, /Removed from this version/);
+    assert.match(comparison, /Scene order changed/);
+    assert.deepEqual(
+      (await readVersion(baseline.id)).content,
+      baseline.content,
+    );
+    const replaySnapshot = await versionPost(
+      "storyboard-snapshots",
+      snapshotInput,
+      snapshotKey,
+    );
+    assert.equal(
+      (await replaySnapshot.json()).data.storyboardId,
+      manualVersion.id,
+    );
+    assert.equal(replaySnapshot.headers.get("idempotency-replayed"), "true");
+
+    const reviseKey = randomBytes(16).toString("hex");
+    const revisedInput = {
+      expectedDraftRevision: working.revision,
+      instruction: "Add a kicker to the compass example.",
+      source: {
+        kind: "storyboard",
+        id: manualVersion.id,
+        hash: manualVersion.contentHash,
+      },
+      sceneId: workingPlan.scenes[1].id,
+    };
+    assert.equal(
+      (await versionPost("revisions", revisedInput, reviseKey, firstCookie))
+        .status,
+      404,
+    );
+    const queued = await versionPost("revisions", revisedInput, reviseKey);
+    assert.equal(queued.status, 202);
+    const queuedRow = (await queued.json()).data;
+    const queuedReplay = await versionPost(
+      "revisions",
+      revisedInput,
+      reviseKey,
+    );
+    assert.equal(queuedReplay.status, 202);
+    assert.equal((await queuedReplay.json()).data.id, queuedRow.id);
+    assert.equal(
+      (
+        await versionPost(
+          "revisions",
+          { ...revisedInput, instruction: "Different" },
+          reviseKey,
+        )
+      ).status,
+      409,
+    );
+    assert.equal(
+      (await versionPost("storyboard-snapshots", snapshotInput)).status,
+      409,
+    );
+    await storyReceipts.updateOne(
+      { _id: queuedRow.id },
+      { $set: { deadline: new Date(0) } },
+    );
+    const expiredRevision = await versionPost(
+      "revisions",
+      revisedInput,
+      reviseKey,
+    );
+    assert.equal(expiredRevision.status, 200);
+    assert.equal(
+      (await expiredRevision.json()).data.errorCode,
+      "QUEUE_EXPIRED",
+    );
+    const replacement = await versionPost("revisions", revisedInput);
+    assert.equal(replacement.status, 202);
+    storyWorker = spawn(
+      process.execPath,
+      [
+        "--conditions=react-server",
+        "--import",
+        "./tests/idea-providers.fixture.mjs",
+        "scripts/storyboard-worker.ts",
+      ],
+      {
+        env: { ...env, GEMINI_API_KEY: "fixture-gemini" },
+        windowsHide: true,
+      },
+    );
+    workerStopped = once(storyWorker, "exit");
+    let workerOutput = "";
+    storyWorker.stdout?.on("data", (chunk) => {
+      workerOutput += chunk.toString();
+    });
+    storyWorker.stderr?.on("data", (chunk) => {
+      workerOutput += chunk.toString();
+    });
+    let resultRow = (await replacement.json()).data;
+    for (
+      let attempt = 0;
+      attempt < 100 &&
+      resultRow.state === "running" &&
+      storyWorker.exitCode === null;
+      attempt++
+    ) {
+      await setTimeout(100);
+      resultRow = (
+        await (
+          await projectRequest(
+            `${versionBase}/storyboard-requests/latest`,
+            "GET",
+            secondCookie,
+          )
+        ).json()
+      ).data;
+    }
+    assert.equal(
+      resultRow.state,
+      "completed",
+      workerOutput + JSON.stringify(resultRow),
+    );
+    const conversation = (
+      await (
+        await projectRequest(`${versionBase}/revisions`, "GET", secondCookie)
+      ).json()
+    ).data;
+    assert.equal(conversation[0].instruction, revisedInput.instruction);
+    assert.equal(conversation[0].storyboardId, resultRow.storyboardId);
+    const revisedVersion = await readVersion(resultRow.storyboardId);
+    assert.equal(revisedVersion.parentId, manualVersion.id);
+    assert.equal(revisedVersion.origin, "revision");
+    assert.deepEqual(revisedVersion.changedSceneIds, [revisedInput.sceneId]);
+    assert.equal((await versionDraft()).contentHash, working.contentHash);
+
+    const approvalKey = randomBytes(16).toString("hex");
+    const approvalInput = {
+      storyboardId: revisedVersion.id,
+      expectedDraftRevision: working.revision,
+      expectedDraftHash: working.contentHash,
+      expectedContentHash: revisedVersion.contentHash,
+      approve: true,
+    };
+    assert.equal(
+      (
+        await versionPost(
+          "storyboard-approvals",
+          approvalInput,
+          approvalKey,
+          firstCookie,
+        )
+      ).status,
+      404,
+    );
+    assert.equal(
+      (
+        await versionPost(
+          "storyboard-approvals",
+          { ...approvalInput, expectedContentHash: "a".repeat(64) },
+          approvalKey,
+        )
+      ).status,
+      409,
+    );
+    const approvedResponse = await versionPost(
+      "storyboard-approvals",
+      approvalInput,
+      approvalKey,
+    );
+    assert.equal(approvedResponse.status, 200);
+    const approvedVersion = (await approvedResponse.json()).data;
+    assert.equal(
+      (await readVersion(revisedVersion.id)).approvalId,
+      approvedVersion.id,
+    );
+    assert.equal((await readVersion(manualVersion.id)).approvalId, null);
+    assert.equal(
+      (await (await versionPost("storyboard-approvals", approvalInput)).json())
+        .data.id,
+      approvedVersion.id,
+    );
+    const restoredResponse = await versionPost("draft/restore", {
+      ...applyVersion,
+      expectedDraftRevision: working.revision,
+    });
+    assert.equal(restoredResponse.status, 200);
+    const restored = (await restoredResponse.json()).data;
+    assert.deepEqual(restored.editablePlan, baseline.content);
+    assert.equal(restored.planStale, true);
+    assert.equal(
+      (await versionPost("storyboard-approvals", approvalInput)).status,
+      409,
+    );
+    const approvalReplay = await versionPost(
+      "storyboard-approvals",
+      approvalInput,
+      approvalKey,
+    );
+    assert.equal(approvalReplay.headers.get("idempotency-replayed"), "true");
+    assert.deepEqual((await approvalReplay.json()).data, approvedVersion);
+    assert.equal((await readVersion(revisedVersion.id)).state, "approved");
+
     const voiceList = await request("/api/voices", { headers: voiceHeaders });
     const {
       data: [voice],
@@ -1480,6 +1788,10 @@ test("invite-only accounts, private sessions, throttling and revocation", async 
       400,
     );
   } finally {
+    if (storyWorker) {
+      if (storyWorker.exitCode === null) storyWorker.kill();
+      await workerStopped;
+    }
     if (web) {
       if (web.exitCode === null) web.kill();
       await stopped;

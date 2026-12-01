@@ -23,7 +23,8 @@
     "auth:provision": "npm run auth:provision --workspace @vid-explain/web --",
     "auth:disable": "npm run auth:disable --workspace @vid-explain/web --",
     "auth:recovery": "npm run auth:recovery --workspace @vid-explain/web --",
-    "auth:test": "npm run auth:test --workspace @vid-explain/web"
+    "auth:test": "npm run auth:test --workspace @vid-explain/web",
+    "storyboard:worker": "npm run storyboard:worker --workspace @vid-explain/web"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.9"

@@ -5,9 +5,14 @@ import type { Plan } from "@/src/storyboards/contracts";
 import { countSceneWords } from "@/src/storyboards/narration";
 import { jsonCommand, projectApi, ProjectRequestError } from "./project-api";
 import { ScenePreview } from "./scene-preview";
+import {
+  RevisionPanel,
+  SaveStoryboardVersion,
+} from "./storyboard-version-actions";
 
 type Issue = { path: string; code: string; message: string };
 type Draft = {
+  contentHash: string;
   revision: number;
   sourceStoryboardId: string | null;
   editablePlan: Plan | null;
@@ -140,10 +145,12 @@ export function StoryboardEditor({
   initial,
   projectId,
   ownerId,
+  source,
 }: {
   initial: Draft;
   projectId: string;
   ownerId: string;
+  source?: { id: string; contentHash: string; content: Plan };
 }) {
   const [saved, setSaved] = useState(initial);
   const [plan, setPlan] = useState(initial.editablePlan);
@@ -156,6 +163,7 @@ export function StoryboardEditor({
   const [remote, setRemote] = useState<Draft | null>(null);
   const [forceSave, setForceSave] = useState(false);
   const dirty = forceSave || !samePlan(plan, saved.editablePlan);
+  const settled = !dirty && !saving && !failure && !remote;
   const url = `/api/projects/${projectId}/draft`;
 
   const save = useCallback(
@@ -372,82 +380,119 @@ export function StoryboardEditor({
           );
         })}
       </div>
-      <aside className="studio-card storyboard-status">
-        <h2>Storyboard details</h2>
-        <p className="studio-metric">
-          Estimated narration{" "}
-          {seconds(words.reduce((total, count) => total + count, 0))}s
-        </p>
-        <p role="status">
-          {saving
-            ? "Saving…"
-            : remote
-              ? "Review the saved version"
-              : failure
-                ? "Save not confirmed"
-                : dirty
-                  ? "Unsaved changes"
-                  : "Saved"}
-        </p>
-        {saved.validation.issues
-          .filter(({ path }) => !/^editablePlan\.scenes\.\d+(\.|$)/.test(path))
-          .map((issue) => (
-            <p className="studio-warning" key={`${issue.path}:${issue.code}`}>
-              {issueText(issue)}
-            </p>
-          ))}
-        {failure && (
-          <>
-            <p role="alert">{failure.message}</p>
-            <button
-              type="button"
-              className="navigation-link"
-              onClick={recover}
-              disabled={checking}
-            >
-              {checking ? "Checking…" : "Check saved storyboard"}
-            </button>
-          </>
+      <aside className="storyboard-sidebar">
+        <div className="studio-card storyboard-status">
+          <h2>Storyboard details</h2>
+          <p className="studio-metric">
+            Estimated narration{" "}
+            {seconds(words.reduce((total, count) => total + count, 0))}s
+          </p>
+          <p role="status">
+            {saving
+              ? "Saving…"
+              : remote
+                ? "Review the saved version"
+                : failure
+                  ? "Save not confirmed"
+                  : dirty
+                    ? "Unsaved changes"
+                    : "Saved"}
+          </p>
+          {saved.validation.issues
+            .filter(
+              ({ path }) => !/^editablePlan\.scenes\.\d+(\.|$)/.test(path),
+            )
+            .map((issue) => (
+              <p className="studio-warning" key={`${issue.path}:${issue.code}`}>
+                {issueText(issue)}
+              </p>
+            ))}
+          {failure && (
+            <>
+              <p role="alert">{failure.message}</p>
+              <button
+                type="button"
+                className="navigation-link"
+                onClick={recover}
+                disabled={checking}
+              >
+                {checking ? "Checking…" : "Check saved storyboard"}
+              </button>
+            </>
+          )}
+          {remote && (
+            <>
+              <p role="alert">
+                Another tab saved{" "}
+                {remote.editablePlan?.title || "a different working storyboard"}
+                .
+              </p>
+              {remote.sourceStoryboardId === saved.sourceStoryboardId &&
+                remote.voicePreset === saved.voicePreset && (
+                  <button
+                    type="button"
+                    className="navigation-link primary-action"
+                    onClick={() => resolve(false)}
+                  >
+                    Keep my edits
+                  </button>
+                )}
+              <button
+                type="button"
+                className="navigation-link"
+                onClick={() => resolve(true)}
+              >
+                Use saved storyboard
+              </button>
+            </>
+          )}
+          <details>
+            <summary>Jump to a scene</summary>
+            <nav aria-label="Storyboard scenes">
+              <ol>
+                {plan.scenes.map((scene, index) => (
+                  <li key={scene.id}>
+                    <a href={`#scene-${scene.id}`}>
+                      {scene.title || `Scene ${index + 1}`}
+                    </a>
+                  </li>
+                ))}
+              </ol>
+            </nav>
+          </details>
+          <SaveStoryboardVersion
+            owner={{ ownerId, projectId }}
+            revision={saved.revision}
+            hash={saved.contentHash}
+            enabled={
+              settled &&
+              !saved.planStale &&
+              saved.validation.issues.length === 0
+            }
+          />
+          {source && (
+            <a href={`/storyboards/${source.id}`}>Review source version</a>
+          )}
+        </div>
+        {source && source.id === saved.sourceStoryboardId && (
+          <RevisionPanel
+            owner={{ ownerId, projectId }}
+            revision={saved.revision}
+            source={{
+              id: source.id,
+              contentHash: source.contentHash,
+              scenes: source.content.scenes.map(({ id, title }) => ({
+                id,
+                title,
+              })),
+            }}
+            enabled={
+              settled &&
+              !saved.planStale &&
+              samePlan(saved.editablePlan, source.content)
+            }
+          />
         )}
-        {remote && (
-          <>
-            <p role="alert">
-              Another tab saved{" "}
-              {remote.editablePlan?.title || "a different working storyboard"}.
-            </p>
-            {remote.sourceStoryboardId === saved.sourceStoryboardId &&
-              remote.voicePreset === saved.voicePreset && (
-                <button
-                  type="button"
-                  className="navigation-link primary-action"
-                  onClick={() => resolve(false)}
-                >
-                  Keep my edits
-                </button>
-              )}
-            <button
-              type="button"
-              className="navigation-link"
-              onClick={() => resolve(true)}
-            >
-              Use saved storyboard
-            </button>
-          </>
-        )}
-        <details>
-          <summary>Jump to a scene</summary>
-          <nav aria-label="Storyboard scenes">
-            <ol>
-              {plan.scenes.map((scene, index) => (
-                <li key={scene.id}>
-                  <a href={`#scene-${scene.id}`}>
-                    {scene.title || `Scene ${index + 1}`}
-                  </a>
-                </li>
-              ))}
-            </ol>
-          </nav>
-        </details>
       </aside>
     </div>
   );

@@ -6,14 +6,14 @@ This file tracks implementation and verification in videxplain ai. The feature I
 
 ## Current checkpoint
 
-**F01–F10 are done. F11 is next.** Creators can apply a candidate and edit their working storyboard. The live screens use the project's Stitch design system. Live provider access and Atlas verification are pending.
+**F01–F11 are done locally. F12, private media storage and delivery, is next.** The complete storyboard workflow passed with Gemini fixtures. Atlas was verified through migration 007. Migrations 008–010 and live provider testing remain pending on the configured services.
 
 ## How this document is maintained
 
-1. Mark the selected feature In progress and record its completion criteria.
+1. Select the next feature or lettered checkpoint, mark it In progress, and record its completion criteria.
 2. Update its implementation record with the scope, relevant files, commands, outcomes, and remaining work.
 3. Mark the feature Done when its checks pass, Partial when some scope remains, or Blocked when progress needs an external change.
-4. Keep the checkpoint, backlog, and dated change log in sync with the implementation record.
+4. Record completion for each lettered checkpoint. Keep the feature status, checkpoint table, and dated change log in sync with the implementation record.
 
 ## Feature backlog
 
@@ -30,7 +30,7 @@ This file tracks implementation and verification in videxplain ai. The feature I
 | F08 | Idea Studio and brainstorming | Done | Verify suggestion generation and adoption, receipt recovery, and voice preview with provider fixtures. [F08 verification](#f08-verification) |
 | F09 | Storyboard generation service | Done | Verify validated candidate persistence, bounded repair, and recovery from generation failures with a Gemini fixture. [F09 verification](#f09-verification) |
 | F10 | Storyboard and narration editor | Done | Verified applying candidates, narration and in-frame text autosave, schematic previews, and desktop and mobile layouts. [F10 verification](#f10-verification) |
-| F11 | Storyboard revisions and approval | Planned | Compare and restore revisions, surface stale results, and pin the exact approved storyboard. |
+| F11 | Storyboard revisions and approval | Done locally | Verified the revision worker, conversation, comparison and restore, immutable manual versions, and exact-version approval and recovery. [F11 verification](#f11-verification) |
 | F12 | Private media storage and delivery | Planned | Verify owner-authorized R2 access, expiration, range delivery, and handling of missing assets. |
 | F13 | Generation jobs and orchestration | Planned | Verify durable Inngest dispatch, deduplication, progress, cancellation, and the single active job guard. |
 | F14 | Hosted video rendering | Planned | Render an approved storyboard to a validated MP4, measure resource use, and preserve prior outputs. |
@@ -42,6 +42,24 @@ This file tracks implementation and verification in videxplain ai. The feature I
 | F20 | Instagram scheduling | Planned | Verify timezone and DST handling, dispatch windows, replacement, cancellation, and reconnection races. |
 | F21 | Cinema homepage and responsive polish | Planned | Review the approved homepage, hero motion, real sample playback, accessibility, and mobile layouts. |
 | F22 | Internal acceptance and deployment | Planned | Complete two-user isolation and recovery checks, generation benchmarks, and approved Meta test posts. |
+
+## Lettered implementation checkpoints
+
+The F00–F22 backlog tracks feature milestones. The lettered checkpoints below follow the detailed API and system designs and report progress in this checkout. [API design](API_DESIGN.md) · [System design](SYSTEM_DESIGN.md)
+
+| Checkpoint | Scope | Status | Evidence or completion criteria |
+| --- | --- | --- | --- |
+| F08b | Brainstorming requests and voice preview | Done locally | Verify Gemini suggestions, receipt replay, provider error handling, and authenticated audio with fixtures. Live provider access is pending. [F08 verification](#f08-verification) |
+| F09a | PlanV2 validation and storyboard planner | Done in the app | Verify scene structure, cue and source references, narration length, and bounded repair through generation. The reference also describes a standalone operator probe. [F09 verification](#f09-verification) |
+| F09b | Candidate persistence and generation API | Done locally | Verify owner isolation, exact-key replay, expiry, and immutable candidate history. The current route runs within a bounded request. [F09 verification](#f09-verification) |
+| F10b1 | Apply candidate and save the working draft | Done locally | Verify revision and hash checks, exact replay, incomplete text saves, and preservation of the original candidate. [F10 verification](#f10-verification) |
+| F10b2 | Storyboard and narration editor | Done locally | Verify schematic previews, narration and label autosave, timing estimates, and conflict recovery. [F10 verification](#f10-verification) |
+| F11a | Revision engine | Done locally | Verified scene-specific and global revisions, preservation of unrelated scenes, and server-computed differences. [F11a verification](#f11a-verification) |
+| F11b1 | Durable revision requests and candidate history | Done locally | Verified source pinning, queued dispatch, duplicate request replay, expiry, and immutable candidate lineage. |
+| F11b2 | Revision conversation, comparison, and restore | Done locally | Verified request history, side-by-side scene comparison, and explicit restore with draft revision checks. |
+| F11b3 | Save edited working copies as immutable versions | Done locally | Verified exact revision and hash checks, immutable manual snapshots, and same-key replay. |
+| F11c1 | Exact storyboard approval API | Done locally | Verified ownership and draft/content hash binding, exact version history, and idempotent approval. |
+| F11c2 | Approval confirmation and recovery UI | Done locally | Verified explicit confirmation and recovery of a committed approval after losing the response and reloading. |
 
 ## F01 implementation record
 
@@ -70,8 +88,9 @@ The Next.js workspace in `apps/web` includes the landing page, a shared site she
 | Build | `npm run check` and `npm run build` | Passed |
 | Database integration | `npm run db:test` on an authenticated MongoDB Community 8.0.38 replica set | Passed concurrent setup, replay, lease recovery, drift detection, schema validation, uniqueness, and rollback |
 | Production readiness | HTTP checks before setup, after setup with read-only credentials, and after removing an index | Returned 503, 200, and 503 respectively. Liveness stayed healthy. |
+| Configured Atlas database | `npm run db:setup`, `npm run auth:setup`, `npm run db:check`, and a local production preview | Passed. Migrations through `007-editable-storyboard` and Better Auth indexes were verified. The preview's `/api/health` and `/api/readiness` both returned HTTP 200. |
 
-**Remaining work.** Configure and verify the deployed Atlas database. [Database integration tests](apps/web/tests/database.integration.test.ts)
+**Remaining work.** Confirm database readiness from the hosted app under F22. [Database integration tests](apps/web/tests/database.integration.test.ts)
 
 ## F03 implementation record
 
@@ -179,7 +198,7 @@ The Idea Studio generates a read-only storyboard from a saved draft. PlanV2 vali
 | Storyboard API | `npm run auth:test` against the production build and a disposable replica set with a Gemini fixture | Passed owner isolation, draft revision checks, shared project locking, exact-key replay, bounded repair and terminal failure, expiry, database schema enforcement, and signed history pagination. |
 | Mobile generation and review | Headless Chrome at 390 × 844 with a Gemini fixture | Passed generation, lost-response recovery after reload, candidate review, staleness after editing, and access from history. |
 
-**Remaining work.** Verify live Gemini access and Atlas. Durable planning workers are planned with F13.
+**Remaining work.** Verify live Gemini access. Durable generation workers are planned with F13.
 
 ## F10 implementation record
 
@@ -197,7 +216,37 @@ The landing page, sign-in and recovery, dashboard, Idea Studio, and storyboard s
 | Editable draft API | `npm run db:test` and `npm run auth:test` against disposable MongoDB with a Gemini fixture | Passed owner isolation, candidate hash and revision checks, exact replay, incomplete working draft saves, candidate immutability, and staleness after idea changes. |
 | Desktop and mobile design and editing | Headless Chrome at 1440 and 390 pixels | Passed candidate application, narration and label autosave, schematic updates, conflict recovery, and layout checks on the restored Stitch theme. |
 
-**Remaining work.** F11 adds storyboard revisions and approval. Live provider and Atlas checks are pending.
+**Remaining work.** F11 adds storyboard revisions and approval. Live provider checks are pending.
+
+## F11a implementation record
+
+The server-side revision engine takes a validated source storyboard, the saved idea, and an instruction scoped to one scene or the whole storyboard. Scene-scoped requests preserve unrelated scenes and plan metadata. Global requests preserve the audience, voice, language, and scene ID sequence. The engine computes the changed scenes and metadata fields, estimates narration duration, and requires review for the result. [Revision engine](apps/web/src/storyboards/revision.ts) · [API design](API_DESIGN.md#f11a-implementation-checkpoint)
+
+### F11a verification
+
+| Check | Evidence | Result |
+| --- | --- | --- |
+| Revision engine | `node --conditions=react-server --test apps/web/tests/storyboard-revision.test.ts` | Five fixture tests passed for scene isolation, bounded repair, global differences, stale input, changed scene order or audience, and provider failure handling. |
+| Build | `npm run check` and `npm run build` | Passed on Node.js 24.22.3. |
+| Project and storyboard regression | `npm run db:test` and `npm run auth:test` on a disposable MongoDB replica set | Passed, including generation, candidate history and application, and working draft edits. |
+
+**Remaining work.** Live Gemini verification is pending.
+
+## F11 implementation record
+
+Authenticated revision requests pin the source version and draft revision, then enqueue work for a separate worker. The revision conversation shows saved instructions and outcomes. Each revised or manual version links to its parent and exposes changed scenes for comparison. Explicit restore copies a version into the working draft and flags older content for review. [Version commands](apps/web/src/storyboards/versions.ts) · [Revision worker](apps/web/src/storyboards/revision-worker.ts) · [Review page](apps/web/app/storyboards/[id]/page.tsx)
+
+Approval binds the owner, candidate identity and content hash, and the exact reviewed draft. The browser stores the approval request's key, IDs, revision, and hashes for recovery across reload. Historical approvals stay attached to their original versions. [Approval API](API_DESIGN.md#f11c1-implemented-checkpoint--exact-storyboard-approval-october-7-2026) · [Version controls](apps/web/components/storyboard-version-actions.tsx)
+
+### F11 verification
+
+| Check | Evidence | Result |
+| --- | --- | --- |
+| Build and schema upgrade | `npm run check`, `npm run build`, repeat `npm run db:setup`, and `npm run db:check` on disposable MongoDB | Passed. Migrations 008–010 applied and replayed, and the migration 005 checksum remained valid. |
+| API and worker | `npm run db:test` and `npm run auth:test` with a production build and separate Gemini fixture worker | Passed owner isolation, manual snapshots, queue replay and expiry, revision lineage, exact approval, and restore. |
+| Browser workflow | Headless Chrome at 390 × 844 | Passed working-copy edits, saving a version, scene comparison, queued revision review, approval recovery after reload, and restore. |
+
+**Remaining work.** Apply migrations 008–010 to the configured Atlas database and verify the worker with live Gemini before hosted use. [Worker setup](README.md#storyboard-versions)
 
 ## Earlier evidence
 
@@ -221,3 +270,7 @@ The desktop and mobile Stitch screens are the design reference for future UI sli
 | 2026-11-30 | F08 | Added Gemini brainstorming, recoverable suggestion requests, and ElevenLabs voice preview | [F08 verification](#f08-verification) |
 | 2026-12-01 | F09 | Added storyboard generation, validated immutable candidates, request recovery, and storyboard history | [F09 verification](#f09-verification) |
 | 2026-12-01 | F10 | Added the editable storyboard and applied the Stitch design system across the live routes | [F10 verification](#f10-verification) |
+| 2026-12-01 | F08–F11 | Added lettered implementation checkpoints and identified F11a as the next build step | [Lettered checkpoints](#lettered-implementation-checkpoints) |
+| 2026-12-01 | F02–F10 | Applied the remaining migrations to the configured Atlas database and verified runtime readiness | [F02 verification](#f02-verification) |
+| 2026-12-01 | F11a | Added scene-scoped and global storyboard revision planning with server-computed differences | [F11a verification](#f11a-verification) |
+| 2026-12-01 | F11b1–c2 | Added durable revisions, version history and comparison, restore, snapshots, and exact-version approval with recovery | [F11 verification](#f11-verification) |

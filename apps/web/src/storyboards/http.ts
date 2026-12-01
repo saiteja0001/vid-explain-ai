@@ -10,7 +10,14 @@ import {
 } from "../projects/http";
 import { ensureStoryboardSchema } from "./migration";
 import { generateStoryboard, promptVersion, storyboardConfig } from "./planner";
-import { receiptView } from "./receipts";
+import { HttpError } from "../http";
+import { receiptView, receipts, revisionJobs, newestFirst } from "./receipts";
+import { ensureStoryboardVersionSchemas } from "./version-migrations";
+import {
+  approveStoryboard,
+  queueRevision,
+  saveStoryboardSnapshot,
+} from "./versions";
 import {
   acceptStoryboard,
   finishStoryboard,
@@ -33,6 +40,158 @@ const listInput = z.strictObject({
     .default(20),
   cursor: z.string().optional(),
 });
+const hash = z.string().regex(/^[a-f0-9]{64}$/);
+const snapshotInput = startInput.extend({ expectedContentHash: hash });
+const approvalInput = snapshotInput.extend({
+  storyboardId,
+  expectedDraftHash: hash,
+  approve: z.literal(true),
+});
+const revisionInput = startInput.extend({
+  source: z.strictObject({
+    kind: z.literal("storyboard"),
+    id: storyboardId,
+    hash,
+  }),
+  instruction: z
+    .string()
+    .trim()
+    .refine((text) => [...text].length > 0 && [...text].length <= 4_000),
+  sceneId: z
+    .string()
+    .regex(/^[a-z][a-z0-9-]{0,49}$/)
+    .optional(),
+});
+
+export function requestRevision(request: Request, route: Route) {
+  return projectResponse(request, async ({ db, owner, headers, requestId }) => {
+    emptyQuery(request);
+    await ensureStoryboardVersionSchemas(db);
+    const scope = { ownerId: owner, projectId: await routeId(route) };
+    const key = validate(commandKey, request.headers.get("Idempotency-Key"));
+    const input = validate(revisionInput, await readJson(request));
+    const config = storyboardConfig();
+    const { receipt, idea } = await queueRevision(
+      db,
+      scope,
+      key,
+      input,
+      config.model,
+      Boolean(config.key),
+    );
+    if (!idea) headers.set("Idempotency-Replayed", "true");
+    return Response.json(
+      { data: receiptView(receipt), meta: { requestId } },
+      {
+        headers,
+        status: receipt.state === "running" ? 202 : 200,
+      },
+    );
+  });
+}
+
+export function readRevisionHistory(request: Request, route: Route) {
+  return projectResponse(request, async ({ db, owner, headers, requestId }) => {
+    await ensureStoryboardVersionSchemas(db);
+    const projectId = await routeId(route);
+    const scope = { ownerId: owner, projectId };
+    await latestStoryboardRequest(db, owner, projectId);
+    const query = new URL(request.url).searchParams;
+    const before = validate(
+      z.strictObject({
+        before: z
+          .string()
+          .regex(/^job_[0-9a-f]{32}$/)
+          .optional(),
+      }),
+      query.size <= 1 ? Object.fromEntries(query) : null,
+    ).before;
+    const cursor = before
+      ? await revisionJobs(db).findOne({ ...scope, _id: before })
+      : null;
+    if (before && !cursor)
+      throw new HttpError(
+        400,
+        "INVALID_CURSOR",
+        "Start a new revision history list.",
+      );
+    const rows = await revisionJobs(db)
+      .find(
+        {
+          ...scope,
+          ...(cursor && {
+            $or: [
+              { createdAt: { $lt: cursor.createdAt } },
+              { createdAt: cursor.createdAt, _id: { $lt: cursor._id } },
+            ],
+          }),
+        },
+        { sort: newestFirst, limit: 21, projection: { idea: 0 } },
+      )
+      .toArray();
+    const hasMore = rows.length > 20;
+    if (hasMore) rows.pop();
+    const results = await receipts(db)
+      .find({ ...scope, _id: { $in: rows.map(({ _id }) => _id) } })
+      .toArray();
+    const byId = new Map(results.map((row) => [row._id, row]));
+    const data = rows.flatMap(
+      ({ _id, sourceStoryboardId, sceneId, instruction, state }) => {
+        const receipt = byId.get(_id);
+        return receipt
+          ? [
+              {
+                ...receiptView(receipt),
+                sourceStoryboardId,
+                sceneId,
+                instruction,
+                stage: state,
+              },
+            ]
+          : [];
+      },
+    );
+    return Response.json(
+      {
+        data,
+        page: { nextCursor: hasMore ? rows.at(-1)?._id : null },
+        meta: { requestId },
+      },
+      { headers },
+    );
+  });
+}
+
+export function createSnapshot(request: Request, route: Route) {
+  return projectResponse(request, async ({ db, owner, headers, requestId }) => {
+    emptyQuery(request);
+    await ensureStoryboardVersionSchemas(db);
+    const scope = { ownerId: owner, projectId: await routeId(route) };
+    const key = validate(commandKey, request.headers.get("Idempotency-Key"));
+    const input = validate(snapshotInput, await readJson(request));
+    const { data, replayed } = await saveStoryboardSnapshot(
+      db,
+      scope,
+      key,
+      input,
+    );
+    if (replayed) headers.set("Idempotency-Replayed", "true");
+    return Response.json({ data, meta: { requestId } }, { headers });
+  });
+}
+
+export function createApproval(request: Request, route: Route) {
+  return projectResponse(request, async ({ db, owner, headers, requestId }) => {
+    emptyQuery(request);
+    await ensureStoryboardVersionSchemas(db);
+    const scope = { ownerId: owner, projectId: await routeId(route) };
+    const key = validate(commandKey, request.headers.get("Idempotency-Key"));
+    const input = validate(approvalInput, await readJson(request));
+    const { data, replayed } = await approveStoryboard(db, scope, key, input);
+    if (replayed) headers.set("Idempotency-Replayed", "true");
+    return Response.json({ data, meta: { requestId } }, { headers });
+  });
+}
 
 export function startStoryboard(request: Request, route: Route) {
   return projectResponse(request, async ({ db, owner, headers, requestId }) => {

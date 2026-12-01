@@ -630,7 +630,7 @@ A server-only revision engine now reuses bounded planner execution with a dedica
 
 ### F11b1 implementation boundary — durable revision API
 
-Revision admission now uses the same project operation slot, storyboard receipt and Mongo worker queue as generation. A private immutable command-metadata row pins source candidate/hash and revision instruction/scope; the queue pins the saved idea. The worker verifies accepted metadata, dispatches the F11a engine, independently validates its output and commits a candidate with its receipt. Lineage/differences are exposed through existing storyboard history reads. Concurrent draft edits make the result stale rather than overwriting those edits. Same-key recovery, queue-only expiry, ambiguous outcomes and late completion retain existing generation semantics. Deploy migration 008 before starting the updated worker. This completes the backend slice only: revision request/review UI, conversational messages, edited working-copy snapshots and dedicated restore remain F11b2; immutable approval remains F11c.
+Revision admission shares the project slot and receipt collection with generation. A dedicated revision queue pins the source candidate and hash, instruction, scope, and saved idea. The worker checks admission and the request fingerprint before calling the revision engine, then commits the immutable candidate and receipt together. Later draft edits can make a result stale. The storyboard screens show the revision conversation and compare the result with its parent. Run the separate worker after applying the version migrations. [Worker setup](README.md#storyboard-versions)
 
 ### F11b3 implementation — edited working-copy source versions
 

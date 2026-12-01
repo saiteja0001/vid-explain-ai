@@ -80,6 +80,37 @@ globalThis.fetch = async (input, options) => {
     const body = JSON.parse(options.body);
     const payload = JSON.parse(body.contents[0].parts[0].text);
     assert.equal(options.headers["x-goog-api-key"], "fixture-gemini");
+    if (payload.sourceStoryboard && payload.revision) {
+      const plan = payload.sourceStoryboard;
+      const target = payload.revision.sceneId ?? plan.scenes[0].id;
+      return Response.json({
+        candidates: [
+          {
+            finishReason: "STOP",
+            content: {
+              parts: [
+                {
+                  text: JSON.stringify({
+                    ...plan,
+                    scenes: plan.scenes.map(({ visual, ...scene }) => ({
+                      ...scene,
+                      ...(scene.id === target && {
+                        kicker: "Revised in fixture",
+                      }),
+                      visual: {
+                        component: visual.component,
+                        version: visual.version,
+                        dataJson: JSON.stringify(visual.data),
+                      },
+                    })),
+                  }),
+                },
+              ],
+            },
+          },
+        ],
+      });
+    }
     if (payload.savedIdea) return storyboard(body, payload);
     const { currentRequest } = payload;
     assert.match(

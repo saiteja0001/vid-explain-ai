@@ -22,7 +22,7 @@ npm run db:setup
 npm run db:check
 ```
 
-`db:setup` applies the installed migrations through `007-editable-storyboard` and can be rerun after an interruption. `db:check` and `/api/readiness` verify the migrations and their schemas using runtime credentials. The readiness endpoint returns 503 until the database is ready. `/api/health` continues to check process liveness.
+`db:setup` applies the installed migrations through `010-storyboard-approvals` and can be rerun after an interruption. Migration 009 updates the `storyboards` validator and requires `collMod` on that collection. `db:check` and `/api/readiness` verify the schema using runtime credentials.
 
 Set `MONGODB_TEST_URI` to an isolated replica set with permission to create and drop temporary databases, then run `npm run db:test`. The tests generate a separate database name for each run.
 
@@ -77,6 +77,12 @@ Set `ELEVENLABS_API_KEY` to load the Daniel test voice's published sample. The s
 Save a topic with the Daniel test preset, then choose **Generate storyboard**. The default model is `gemini-3.8-flash`. Set `GEMINI_STORYBOARD_MODEL` to override it. **Check storyboard request** recovers an unconfirmed request using the same command key. **Storyboard history** opens earlier candidates, including those generated from older draft revisions. The displayed duration is an estimate from the narration word count. [Gemini model documentation](https://aistudio.google.com/docs/models/gemini-3.8-flash) · [Storyboard API](API_DESIGN.md#f09b-implemented-api-boundary--october-2-2026)
 
 Open a candidate and choose **Edit this storyboard** to copy it into the working draft. Narration, titles, and on-screen text autosave. The editor shows schematic previews and validation feedback, and replacing an existing working copy requires confirmation. Original candidates remain available in history. [Editable storyboard API](API_DESIGN.md#f10b1--editable-storyboard-draft-api-implemented-october-6-2026)
+
+## Storyboard versions
+
+Run `npm run storyboard:worker` alongside the app to process AI revision requests. The worker uses `GEMINI_API_KEY`, the model recorded when the request was queued, and the app's runtime MongoDB account. That account needs access to `storyboardRevisions`, `storyboardVersionDetails`, `storyboardSnapshots`, `storyboardApprovals`, and `storyboardApprovalCommands` in addition to the existing storyboard collections.
+
+Use **Save edited version** to freeze a validated working copy. From a current version, request a whole-storyboard or scene-specific revision. Open the result to compare it with its parent. **Restore this version** copies an earlier version into the working draft after confirmation. **Approve storyboard** records approval of the exact reviewed version. [Storyboard revision and approval contracts](API_DESIGN.md#f11b1-implemented-revision-api)
 
 ## Application structure
 

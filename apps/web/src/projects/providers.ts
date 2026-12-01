@@ -1,6 +1,6 @@
 import "server-only";
 import { z } from "zod";
-import { HttpError } from "../http";
+import { HttpError } from "../http.ts";
 import type { IdeaSuggestion } from "./suggestions";
 
 export class InvalidProviderResponse extends Error {}

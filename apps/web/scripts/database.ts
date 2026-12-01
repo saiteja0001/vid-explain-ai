@@ -24,6 +24,10 @@ import {
   applyStoryboardEditorSchema,
   verifyStoryboardEditorSchema,
 } from "../src/storyboards/editor-migration.ts";
+import {
+  applyStoryboardVersionSchemas,
+  verifyStoryboardVersionSchemas,
+} from "../src/storyboards/version-migrations.ts";
 
 const command = process.argv[2];
 if (command !== "setup" && command !== "check") {
@@ -54,6 +58,8 @@ if (command !== "setup" && command !== "check") {
       console.log(
         `MongoDB storyboard editor migration ${await applyStoryboardEditorSchema(db)}.`,
       );
+      for (const { name, result } of await applyStoryboardVersionSchemas(db))
+        console.log(`MongoDB ${name} migration ${result}.`);
     } else {
       await verifyDatabaseFoundation(db, AbortSignal.timeout(10_000));
       await verifyProjectSchema(db, AbortSignal.timeout(10_000));
@@ -61,6 +67,7 @@ if (command !== "setup" && command !== "check") {
       await verifyIdeaSuggestionSchema(db, AbortSignal.timeout(10_000));
       await verifyStoryboardSchema(db, AbortSignal.timeout(10_000));
       await verifyStoryboardEditorSchema(db, AbortSignal.timeout(10_000));
+      await verifyStoryboardVersionSchemas(db, AbortSignal.timeout(10_000));
       console.log(
         "MongoDB foundation, project, draft, suggestion, and storyboard schemas are ready.",
       );

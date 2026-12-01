@@ -6,14 +6,14 @@ import {
   InvalidProviderResponse,
   providerStatusCode,
   readGeminiConfig,
-} from "../projects/providers";
+} from "../projects/providers.ts";
 import {
   type Idea,
   type Issue,
   type Plan,
   validatePlan,
   wirePlanSchema,
-} from "./contracts";
+} from "./contracts.ts";
 
 export const promptVersion = "storyboard-v1";
 const defaultModel = "gemini-3.8-flash";
@@ -27,8 +27,8 @@ type Outcome =
   | { state: "completed"; plan: Plan; wordCount: number }
   | { state: "failed" | "unknown"; errorCode: string; issues?: Issue[] };
 
-const instructions = [
-  "Plan an accurate 60–90 second educational explainer for the saved idea. Return the provided JSON structure. Use English and the saved voice preset.",
+export const planRequirements = [
+  "Return the provided JSON structure. Use English and the saved voice preset.",
   "Use 3–10 scenes. Aim for 175–200 narrated words total; the accepted range is 150–225, counting spoken pronunciation substitutions. Keep scene title ≤65, kicker ≤35, narration 20–1400, plan title ≤100, audience ≤200, learning objective ≤500 characters.",
   "Use only these version-1 components. Encode the component data object as a JSON string in dataJson.",
   'title or takeaway: {"labels":["short label"]}, 1–4 labels of ≤30 characters. Targets label-1 through label-4; reveal or emphasize.',
@@ -73,7 +73,7 @@ function wireSchema(
 }
 const responseSchema = wireSchema(z.toJSONSchema(wirePlanSchema));
 
-function decode(text: string, idea: Idea) {
+function decode(text: string, idea: Idea): ReturnType<typeof validatePlan> {
   try {
     const wire = wirePlanSchema.safeParse(JSON.parse(text));
     if (!wire.success)
@@ -96,14 +96,31 @@ function decode(text: string, idea: Idea) {
   }
 }
 
-export async function generateStoryboard(
+export function generateStoryboard(
   config: { model: string; key: string },
   idea: Idea,
   deadline: Date,
 ): Promise<Outcome> {
+  return runStoryboardPlanner(config, idea, {
+    deadline,
+    instructions: `Plan an accurate 60–90 second educational explainer for the saved idea. ${planRequirements}`,
+    input: {},
+  });
+}
+
+export async function runStoryboardPlanner(
+  config: { model: string; key: string },
+  idea: Idea,
+  options: {
+    deadline: Date;
+    instructions: string;
+    input: Record<string, unknown>;
+    validateCandidate?: (plan: Plan) => Issue[];
+  },
+): Promise<Outcome> {
   let repair: { previous: string; issues: Issue[] } | undefined;
   for (let attempt = 0; attempt < 2; attempt += 1) {
-    const remaining = deadline.getTime() - Date.now();
+    const remaining = options.deadline.getTime() - Date.now();
     if (remaining <= 0)
       return { state: "unknown", errorCode: "PROVIDER_OUTCOME_UNKNOWN" };
     let completed: string;
@@ -120,11 +137,19 @@ export async function generateStoryboard(
           },
           signal: AbortSignal.timeout(Math.min(30_000, remaining)),
           body: JSON.stringify({
-            systemInstruction: { parts: [{ text: instructions }] },
+            systemInstruction: { parts: [{ text: options.instructions }] },
             contents: [
               {
                 role: "user",
-                parts: [{ text: JSON.stringify({ savedIdea: idea, repair }) }],
+                parts: [
+                  {
+                    text: JSON.stringify({
+                      savedIdea: idea,
+                      ...options.input,
+                      repair,
+                    }),
+                  },
+                ],
               },
             ],
             generationConfig: {
@@ -165,13 +190,18 @@ export async function generateStoryboard(
       return { state: "unknown", errorCode: "PROVIDER_OUTCOME_UNKNOWN" };
     }
     const checked = decode(completed, idea);
-    if (checked.plan && checked.wordCount)
-      return {
-        state: "completed",
-        plan: checked.plan,
-        wordCount: checked.wordCount,
-      };
-    repair = { previous: completed, issues: checked.issues };
+    const issues = [...checked.issues];
+    if (checked.plan && checked.wordCount) {
+      issues.push(...(options.validateCandidate?.(checked.plan) ?? []));
+      if (!issues.length) {
+        return {
+          state: "completed",
+          plan: checked.plan,
+          wordCount: checked.wordCount,
+        };
+      }
+    }
+    repair = { previous: completed, issues: issues.slice(0, 30) };
   }
   return {
     state: "failed",

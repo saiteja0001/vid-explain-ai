@@ -170,6 +170,18 @@ export function patchDraft(request: Request, route: ProjectRoute) {
 }
 
 export function applyDraft(request: Request, route: ProjectRoute) {
+  return selectStoryboard(request, route, "apply");
+}
+
+export function restoreDraft(request: Request, route: ProjectRoute) {
+  return selectStoryboard(request, route, "restore");
+}
+
+function selectStoryboard(
+  request: Request,
+  route: ProjectRoute,
+  action: "apply" | "restore",
+) {
   return projectResponse(request, async ({ db, owner, headers, requestId }) => {
     emptyQuery(request);
     await ensureStoryboardEditorSchema(db);
@@ -182,6 +194,7 @@ export function applyDraft(request: Request, route: ProjectRoute) {
       id,
       key,
       input,
+      action,
     );
     if (replayed) headers.set("Idempotency-Replayed", "true");
     return Response.json({ data, meta: { requestId } }, { headers });

@@ -1,4 +1,5 @@
 import { type ClientSession, type Db, Long } from "mongodb";
+import type { Idea } from "./contracts.ts";
 
 export type StoryboardReceipt = {
   _id: string;
@@ -20,6 +21,23 @@ export type StoryboardReceipt = {
 
 export const receipts = (db: Db) =>
   db.collection<StoryboardReceipt>("storyboardRequests");
+export type RevisionJob = {
+  _id: string;
+  schemaVersion: 1;
+  ownerId: string;
+  projectId: string;
+  sourceStoryboardId: string;
+  sourceContentHash: string;
+  instruction: string;
+  sceneId: string | null;
+  state: "queued" | "running" | "done";
+  deadline: Date;
+  createdAt: Date;
+  updatedAt: Date;
+  idea: Idea | null;
+};
+export const revisionJobs = (db: Db) =>
+  db.collection<RevisionJob>("storyboardRevisions");
 export const newestFirst = { createdAt: -1, _id: -1 } as const;
 
 export function receiptView({
@@ -95,8 +113,19 @@ export async function expireStoryboards(
     },
     { session },
   );
-  return (
-    expired.matchedCount === 1 &&
-    (await releaseSlot(db, scope, activeJobId, session))
+  if (expired.matchedCount !== 1) return false;
+  const job = await revisionJobs(db).findOneAndUpdate(
+    { ...scope, _id: activeJobId, state: { $in: ["queued", "running"] } },
+    { $set: { state: "done", idea: null }, $currentDate: { updatedAt: true } },
+    { session, returnDocument: "before" },
   );
+  if (job?.state === "queued")
+    await receipts(db).updateOne(
+      { ...scope, _id: activeJobId },
+      {
+        $set: { state: "failed", errorCode: "QUEUE_EXPIRED" },
+      },
+      { session },
+    );
+  return releaseSlot(db, scope, activeJobId, session);
 }

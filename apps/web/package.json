@@ -15,7 +15,8 @@
     "auth:provision": "node --env-file-if-exists=.env.local --env-file-if-exists=.env.migrations.local scripts/accounts.ts provision",
     "auth:disable": "node --env-file-if-exists=.env.local --env-file-if-exists=.env.migrations.local scripts/accounts.ts disable",
     "auth:recovery": "node --env-file-if-exists=.env.local --env-file-if-exists=.env.migrations.local scripts/accounts.ts recovery",
-    "auth:test": "node --test tests/auth.integration.test.ts"
+    "auth:test": "node --test tests/auth.integration.test.ts",
+    "storyboard:worker": "node --conditions=react-server --env-file-if-exists=.env.local scripts/storyboard-worker.ts"
   },
   "dependencies": {
     "@better-auth/core": "1.7.29",

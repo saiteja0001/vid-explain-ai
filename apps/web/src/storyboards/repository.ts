@@ -1,5 +1,5 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
-import { type Db, Long } from "mongodb";
+import { type ClientSession, type Db, Long } from "mongodb";
 import { z } from "zod";
 import { HttpError } from "../http.ts";
 import {
@@ -10,6 +10,11 @@ import { base, getProject, hash, loadDraft } from "../projects/repository.ts";
 import { type Idea, type Plan, validatePlan } from "./contracts.ts";
 import type { generateStoryboard } from "./planner";
 import {
+  versionViews,
+  type VersionDetails,
+  writeVersionDetails,
+} from "./version-views.ts";
+import {
   expireStoryboards,
   newestFirst,
   receipts,
@@ -17,7 +22,7 @@ import {
   type StoryboardReceipt,
 } from "./receipts.ts";
 
-type Candidate = {
+export type Candidate = {
   _id: string;
   schemaVersion: 1;
   ownerId: string;
@@ -30,12 +35,16 @@ type Candidate = {
   state: "review_ready";
   estimatedDurationSeconds: number;
   wordCount: number;
-  plannerConfig: { provider: "gemini"; model: string; promptVersion: string };
+  plannerConfig: {
+    provider: "gemini" | "manual";
+    model: string;
+    promptVersion: string;
+  };
   createdByJobId: string;
   createdAt: Date;
   updatedAt: Date;
 };
-const candidates = (db: Db) => db.collection<Candidate>("storyboards");
+export const candidates = (db: Db) => db.collection<Candidate>("storyboards");
 
 function canonical(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(canonical);
@@ -48,6 +57,72 @@ function canonical(value: unknown): unknown {
   return value;
 }
 
+export function storyboardHashes(plan: Plan) {
+  const story = {
+    ...plan,
+    scenes: plan.scenes.map(({ events, ...scene }) => {
+      void events;
+      return scene;
+    }),
+  };
+  return {
+    contentHash: hash(JSON.stringify(canonical(plan))),
+    storyHash: hash(JSON.stringify(canonical(story))),
+  };
+}
+
+export async function insertStoryboard(
+  db: Db,
+  session: ClientSession,
+  input: {
+    ownerId: string;
+    projectId: string;
+    sourceDraftRevision: number;
+    content: Plan;
+    wordCount: number;
+    plannerConfig: Candidate["plannerConfig"];
+    createdByJobId: string;
+  },
+  details?: Pick<
+    VersionDetails,
+    "origin" | "parentId" | "changedSceneIds" | "changeSummary"
+  >,
+) {
+  const row: Candidate = {
+    ...base("stb", input.ownerId, new Date()),
+    ...input,
+    ...storyboardHashes(input.content),
+    canonicalizationVersion: 1,
+    state: "review_ready",
+    estimatedDurationSeconds: (input.wordCount * 60) / 150,
+  };
+  await candidates(db).insertOne(row, { session });
+  if (details) await writeVersionDetails(db, session, row, details);
+  return row;
+}
+
+type RevisionFingerprint = [
+  sourceId: string,
+  sourceHash: string,
+  instruction: string,
+  sceneId: string | null,
+];
+
+export function storyboardRequestHash(
+  projectId: string,
+  revision: number,
+  fingerprint?: RevisionFingerprint,
+) {
+  return hash(
+    JSON.stringify([
+      "POST",
+      `/api/projects/${projectId}/${fingerprint ? "revisions" : "storyboards"}`,
+      revision,
+      ...(fingerprint ? [fingerprint] : []),
+    ]),
+  );
+}
+
 export function acceptStoryboard(
   db: Db,
   ownerId: string,
@@ -56,25 +131,30 @@ export function acceptStoryboard(
   revision: number,
   model: string,
   configured: boolean,
+  revisionCommand?: {
+    fingerprint: RevisionFingerprint;
+    prepare: (
+      db: Db,
+      session: ClientSession,
+      current: Awaited<ReturnType<typeof loadDraft>>,
+      receipt: StoryboardReceipt,
+      idea: Idea,
+    ) => Promise<void>;
+  },
 ) {
   const scope = { ownerId, projectId };
   const keyHash = hash(key);
-  const requestHash = hash(
-    JSON.stringify([
-      "POST",
-      `/api/projects/${projectId}/storyboards`,
-      revision,
-    ]),
+  const requestHash = storyboardRequestHash(
+    projectId,
+    revision,
+    revisionCommand?.fingerprint,
   );
   return withPlanningRetry(() =>
     db.client.withSession((session) =>
       session.withTransaction(
         async () => {
-          const {
-            project,
-            draft,
-            scope: liveProject,
-          } = await loadDraft(db, ownerId, projectId, session);
+          const loaded = await loadDraft(db, ownerId, projectId, session);
+          const { project, draft, scope: liveProject } = loaded;
           const expired =
             project.activeJobId &&
             (await expireStoryboards(db, scope, project.activeJobId, session));
@@ -144,7 +224,9 @@ export function acceptStoryboard(
             storyboardId: null,
             errorCode: null,
             issueCodes: [],
-            deadline: new Date(now.getTime() + 75_000),
+            deadline: new Date(
+              now.getTime() + (revisionCommand ? 180_000 : 75_000),
+            ),
           };
           const claimed = await db
             .collection<typeof project>("projects")
@@ -169,15 +251,15 @@ export function acceptStoryboard(
               "Another project operation is already running.",
             );
           await receipts(db).insertOne(receipt, { session });
-          return {
-            receipt,
-            idea: {
-              topic: draft.topic,
-              audience: draft.audience,
-              notes: draft.notes,
-              voicePreset: draft.voicePreset,
-            },
+          const idea = {
+            topic: draft.topic,
+            audience: draft.audience,
+            notes: draft.notes,
+            voicePreset: draft.voicePreset,
           };
+          if (revisionCommand)
+            await revisionCommand.prepare(db, session, loaded, receipt, idea);
+          return { receipt, idea };
         },
         { readConcern: { level: "snapshot" }, writeConcern: { w: "majority" } },
       ),
@@ -209,6 +291,10 @@ export function finishStoryboard(
   idea: Idea,
   outcome: Awaited<ReturnType<typeof generateStoryboard>>,
   promptVersion: string,
+  details?: Pick<
+    VersionDetails,
+    "origin" | "parentId" | "changedSceneIds" | "changeSummary"
+  >,
 ) {
   const { ownerId, projectId } = receipt;
   const scope = { ownerId, projectId };
@@ -221,6 +307,18 @@ export function finishStoryboard(
       session.withTransaction(
         async () => {
           const { project } = await loadDraft(db, ownerId, projectId, session);
+          if (
+            details &&
+            !(await db.collection("internalAccess").findOne(
+              {
+                provisionedUserId: ownerId,
+                enabled: true,
+                provisioningState: "active",
+              },
+              { session, projection: { _id: 1 } },
+            ))
+          )
+            throw new Error("Storyboard owner access changed.");
           const now = new Date();
           const current = await receipts(db).findOne(
             { ...scope, _id: receipt._id },
@@ -240,32 +338,23 @@ export function finishStoryboard(
             issueCodes = outcome.issues?.map(({ code }) => code) ?? [];
           } else if (checked?.plan && checked.wordCount) {
             const { plan, wordCount } = checked;
-            const story = {
-              ...plan,
-              scenes: plan.scenes.map(({ events, ...scene }) => {
-                void events;
-                return scene;
-              }),
-            };
-            const row: Candidate = {
-              ...base("stb", ownerId, now),
-              ...scope,
-              sourceDraftRevision: receipt.sourceDraftRevision,
-              content: plan,
-              contentHash: hash(JSON.stringify(canonical(plan))),
-              storyHash: hash(JSON.stringify(canonical(story))),
-              canonicalizationVersion: 1,
-              state: "review_ready",
-              estimatedDurationSeconds: (wordCount * 60) / 150,
-              wordCount,
-              plannerConfig: {
-                provider: "gemini",
-                model: receipt.model,
-                promptVersion,
+            const row = await insertStoryboard(
+              db,
+              session,
+              {
+                ...scope,
+                sourceDraftRevision: receipt.sourceDraftRevision,
+                content: plan,
+                wordCount,
+                plannerConfig: {
+                  provider: "gemini",
+                  model: receipt.model,
+                  promptVersion,
+                },
+                createdByJobId: receipt._id,
               },
-              createdByJobId: receipt._id,
-            };
-            await candidates(db).insertOne(row, { session });
+              details,
+            );
             state = "completed";
             storyboardId = row._id;
             errorCode = null;
@@ -337,7 +426,12 @@ export async function getStoryboard(db: Db, ownerId: string, id: string) {
   const row = await candidates(db).findOne({ _id: id, ownerId });
   if (!row) throw new HttpError(404, "NOT_FOUND", "Storyboard not found.");
   const project = await getProject(db, ownerId, row.projectId);
-  return { ...summary(row, project.draftRevision), content: row.content };
+  const views = await versionViews(db, ownerId, row.projectId, [row]);
+  return {
+    ...summary(row, project.draftRevision),
+    ...views.get(row._id),
+    content: row.content,
+  };
 }
 
 export const storyboardId = z.string().regex(/^stb_[0-9a-f]{32}$/);
@@ -405,8 +499,12 @@ export async function listStoryboards(
     ).toString("base64url");
     nextCursor = `${payload}.${sign(payload).toString("base64url")}`;
   }
+  const views = await versionViews(db, ownerId, projectId, rows);
   return {
-    data: rows.map((row) => summary(row, project.draftRevision)),
+    data: rows.map((row) => ({
+      ...summary(row, project.draftRevision),
+      ...views.get(row._id),
+    })),
     page: { hasMore, nextCursor },
   };
 }
