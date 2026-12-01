@@ -11,4 +11,15 @@ The [videxplain ai Stitch project](https://stitch.withgoogle.com/projects/102636
 | | Generation Timeline | Social Accounts |
 | | Preview & Review | Settings |
 
-See [Project Status](../PROJECT_STATUS.md) for the routes available in this repository.
+The live routes use the project’s warm cream, deep ink, and teal palette, DM Sans, and JetBrains Mono. These desktop and mobile Stitch references guided the current layouts.
+
+| Stitch screen | Live route or surface |
+| --- | --- |
+| 01 Landing | `/` |
+| 02 Invite-only Sign In | `/sign-in` and the shared recovery card at `/reset-password` |
+| 03 Dashboard | `/dashboard` |
+| 05 Idea Studio | `/projects/{id}/idea` |
+| 06 Storyboard Planning | Progress, recovery, and history in the Idea Studio |
+| 07 Storyboard Editor | Candidate review at `/storyboards/{id}` and the working copy at `/projects/{id}/storyboard` |
+
+See [Project Status](../PROJECT_STATUS.md) for the remaining feature screens.

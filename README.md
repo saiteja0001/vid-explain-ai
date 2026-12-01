@@ -22,7 +22,7 @@ npm run db:setup
 npm run db:check
 ```
 
-`db:setup` applies `001-foundation`, `002-projects`, `003-idea-drafts`, and `004-idea-suggestions` and can be rerun after an interruption. `db:check` and `/api/readiness` verify the migrations and their schemas using runtime credentials. The readiness endpoint returns 503 until the database is ready. `/api/health` continues to check process liveness.
+`db:setup` applies the installed migrations through `007-editable-storyboard` and can be rerun after an interruption. `db:check` and `/api/readiness` verify the migrations and their schemas using runtime credentials. The readiness endpoint returns 503 until the database is ready. `/api/health` continues to check process liveness.
 
 Set `MONGODB_TEST_URI` to an isolated replica set with permission to create and drop temporary databases, then run `npm run db:test`. The tests generate a separate database name for each run.
 
@@ -64,6 +64,8 @@ After running `npm run db:setup`, signed-in creators can list, create, and renam
 
 The runtime database account needs read and write access to `projects`, `drafts`, `conversations`, `projectCommands`, and `ideaSuggestions`, plus read access to `preferences` and `messages`. The operator applies migrations and creates indexes.
 
+Storyboard generation needs read, insert, and update access to `storyboardRequests` and read and insert access to `storyboards`. Applying a candidate also needs read and insert access to `storyboardApplyCommands`.
+
 Open a project to edit its topic, audience, and notes. The editor auto-saves through `/api/projects/{id}/draft` after a short pause in typing. If a save fails, use **Check saved version** to recover. When another tab has saved a different version, review it before keeping your edits or loading the saved version. Unsaved text stays in the current tab.
 
 ## Idea Studio
@@ -72,9 +74,13 @@ Set `GEMINI_API_KEY` in `apps/web/.env.local` to enable brainstorming. The defau
 
 Set `ELEVENLABS_API_KEY` to load the Daniel test voice's published sample. The server supports an `ELEVENLABS_DANIEL_VOICE_ID` override for an approved test voice. Legacy Daniel is available only to eligible older accounts. ElevenLabs says access expires on December 31, 2026 and identifies Finley as its replacement. [ElevenLabs voice documentation](https://elevenlabs.io/docs/api-reference/voices/get) · [Default voice migration](https://elevenlabs.io/docs/help-center/product/voices/my-voices/what-are-default-voices)
 
+Save a topic with the Daniel test preset, then choose **Generate storyboard**. The default model is `gemini-3.8-flash`. Set `GEMINI_STORYBOARD_MODEL` to override it. **Check storyboard request** recovers an unconfirmed request using the same command key. **Storyboard history** opens earlier candidates, including those generated from older draft revisions. The displayed duration is an estimate from the narration word count. [Gemini model documentation](https://aistudio.google.com/docs/models/gemini-3.8-flash) · [Storyboard API](API_DESIGN.md#f09b-implemented-api-boundary--october-2-2026)
+
+Open a candidate and choose **Edit this storyboard** to copy it into the working draft. Narration, titles, and on-screen text autosave. The editor shows schematic previews and validation feedback, and replacing an existing working copy requires confirmation. Original candidates remain available in history. [Editable storyboard API](API_DESIGN.md#f10b1--editable-storyboard-draft-api-implemented-october-6-2026)
+
 ## Application structure
 
-- `apps/web/app/` holds Next.js pages, API route handlers, and Cinema design tokens.
+- `apps/web/app/` holds Next.js pages, API route handlers, and the Stitch design tokens.
 - `apps/web/components/` holds shared web UI.
 - `src/pipeline/`, `src/providers/`, and `src/video/` are reserved for the local video pipeline, provider adapters, and Remotion components.
 - `scripts/`, `tests/`, `fixtures/`, and `examples/` are reserved for tooling, automated tests, deterministic inputs, and example topics.

@@ -1,12 +1,12 @@
 # videxplain ai project status
 
-Last updated November 30, 2026 (Asia/Kolkata).
+Last updated December 1, 2026 (Asia/Kolkata).
 
 This file tracks implementation and verification in videxplain ai. The feature IDs follow the reference project. [Reference status](https://github.com/akshaymarch7/namaste-video-ai/blob/dfe1883214f5e293658d7bf599bc6824df17931c/PROJECT_STATUS.md)
 
 ## Current checkpoint
 
-**F01–F08 are done. F09 is next.** Creators can brainstorm in the Idea Studio, adopt a suggestion, and preview the Daniel test voice. Live provider access and Atlas verification are pending.
+**F01–F10 are done. F11 is next.** Creators can apply a candidate and edit their working storyboard. The live screens use the project's Stitch design system. Live provider access and Atlas verification are pending.
 
 ## How this document is maintained
 
@@ -28,8 +28,8 @@ This file tracks implementation and verification in videxplain ai. The feature I
 | F06 | Project library UI | Done | Open owned projects and verify filters, pagination, empty and error states, and rename and delete actions. [F06 verification](#f06-verification) |
 | F07 | Idea drafts and autosave | Done | Edit and save idea drafts. Verify concurrent writes, conflict resolution, and lost-response recovery. [F07 verification](#f07-verification) |
 | F08 | Idea Studio and brainstorming | Done | Verify suggestion generation and adoption, receipt recovery, and voice preview with provider fixtures. [F08 verification](#f08-verification) |
-| F09 | Storyboard generation service | Planned | Persist a validated candidate and verify bounded repair and recovery from generation failures. |
-| F10 | Storyboard and narration editor | Planned | Review schematic scenes and timing estimates and edit narration and in-frame text. |
+| F09 | Storyboard generation service | Done | Verify validated candidate persistence, bounded repair, and recovery from generation failures with a Gemini fixture. [F09 verification](#f09-verification) |
+| F10 | Storyboard and narration editor | Done | Verified applying candidates, narration and in-frame text autosave, schematic previews, and desktop and mobile layouts. [F10 verification](#f10-verification) |
 | F11 | Storyboard revisions and approval | Planned | Compare and restore revisions, surface stale results, and pin the exact approved storyboard. |
 | F12 | Private media storage and delivery | Planned | Verify owner-authorized R2 access, expiration, range delivery, and handling of missing assets. |
 | F13 | Generation jobs and orchestration | Planned | Verify durable Inngest dispatch, deduplication, progress, cancellation, and the single active job guard. |
@@ -165,6 +165,40 @@ The Idea Studio sends the creator's prompt and saved draft context to Gemini and
 
 **Remaining work.** Verify live provider access and select an approved replacement for the legacy Daniel voice before its December 31, 2026 retirement. [Provider configuration](README.md#idea-studio)
 
+## F09 implementation record
+
+The Idea Studio generates a read-only storyboard from a saved draft. PlanV2 validates narration length, pronunciation, note sources, event cues, and visual targets for title, takeaway, flow, and comparison scenes. Gemini gets one repair attempt for a completed response that fails validation. Candidate review shows the estimated narration duration and identifies earlier draft revisions. [Planner](apps/web/src/storyboards/planner.ts) · [PlanV2 validation](apps/web/src/storyboards/contracts.ts) · [Candidate page](apps/web/app/storyboards/[id]/page.tsx)
+
+`005-storyboard-candidates` adds request receipts and immutable candidates. The project lock prevents concurrent planning commands. Replaying a command recovers its exact receipt, and expiry releases the lock for interrupted requests. Candidates remain available in history after later generation failures or draft edits. [Migration](apps/web/src/storyboards/migration.ts) · [Storyboard repository](apps/web/src/storyboards/repository.ts)
+
+### F09 verification
+
+| Check | Evidence | Result |
+| --- | --- | --- |
+| Production build and database setup | `npm run check`, `npm run build`, `npm run db:test`, and two runs of `npm run db:setup` followed by `npm run db:check` | Passed on Node.js 24.22.3 and disposable MongoDB Community 8.0.38. |
+| Storyboard API | `npm run auth:test` against the production build and a disposable replica set with a Gemini fixture | Passed owner isolation, draft revision checks, shared project locking, exact-key replay, bounded repair and terminal failure, expiry, database schema enforcement, and signed history pagination. |
+| Mobile generation and review | Headless Chrome at 390 × 844 with a Gemini fixture | Passed generation, lost-response recovery after reload, candidate review, staleness after editing, and access from history. |
+
+**Remaining work.** Verify live Gemini access and Atlas. Durable planning workers are planned with F13.
+
+## F10 implementation record
+
+Creators can copy a candidate into the working draft, then edit narration, scene titles, kickers, and visual labels. The editor shows schematic previews and estimated narration duration. It autosaves against the draft revision and lets creators choose how to recover when another tab changes the working copy. Candidate history retains the original plans. [Working storyboard](apps/web/app/projects/[id]/storyboard/page.tsx) · [Editor](apps/web/components/storyboard-editor.tsx)
+
+`007-editable-storyboard` allows bounded incomplete text in working copies and adds command receipts for applying a candidate. It preserves the prior migration checksums and the candidate collection. Existing Idea Studio saves keep the working copy and mark it stale when its idea changes. [Editor migration](apps/web/src/storyboards/editor-migration.ts) · [Editable draft API](API_DESIGN.md#f10b1--editable-storyboard-draft-api-implemented-october-6-2026)
+
+The landing page, sign-in and recovery, dashboard, Idea Studio, and storyboard screens use the Stitch project's cream, deep ink, teal, DM Sans, and JetBrains Mono. [Screen mapping](design/SCREEN_REVIEW_INDEX.md)
+
+### F10 verification
+
+| Check | Evidence | Result |
+| --- | --- | --- |
+| Production build and migration replay | `npm run check`, `npm run build`, two runs of `npm run db:setup`, and `npm run db:check` | Passed on Node.js 24.22.3 and disposable MongoDB Community 8.0.38. |
+| Editable draft API | `npm run db:test` and `npm run auth:test` against disposable MongoDB with a Gemini fixture | Passed owner isolation, candidate hash and revision checks, exact replay, incomplete working draft saves, candidate immutability, and staleness after idea changes. |
+| Desktop and mobile design and editing | Headless Chrome at 1440 and 390 pixels | Passed candidate application, narration and label autosave, schematic updates, conflict recovery, and layout checks on the restored Stitch theme. |
+
+**Remaining work.** F11 adds storyboard revisions and approval. Live provider and Atlas checks are pending.
+
 ## Earlier evidence
 
 The imported specifications and implementation addenda provide design and historical context. This checkout contains the pipeline directory structure. Earlier narrated outputs, rendering recovery, and prototype checks are recorded separately. [Prototype status](PROTOTYPE_STATUS.md) · [Project documents](README.md#project-documents)
@@ -185,3 +219,5 @@ The desktop and mobile Stitch screens are the design reference for future UI sli
 | 2026-11-30 | F06 | Added the project library, filters, pagination, and project management dialogs | [F06 verification](#f06-verification) |
 | 2026-11-30 | F07 | Added the idea editor, revision-checked autosave, conflict handling, and the draft migration | [F07 verification](#f07-verification) |
 | 2026-11-30 | F08 | Added Gemini brainstorming, recoverable suggestion requests, and ElevenLabs voice preview | [F08 verification](#f08-verification) |
+| 2026-12-01 | F09 | Added storyboard generation, validated immutable candidates, request recovery, and storyboard history | [F09 verification](#f09-verification) |
+| 2026-12-01 | F10 | Added the editable storyboard and applied the Stitch design system across the live routes | [F10 verification](#f10-verification) |

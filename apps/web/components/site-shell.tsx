@@ -6,22 +6,42 @@ export function SiteShell({
   children,
   navigation,
   fullNavigation,
+  workspace,
 }: {
   children: ReactNode;
   navigation?: ReactNode;
   fullNavigation?: boolean;
+  workspace?: boolean;
 }) {
-  return (
+  const brand = (
     <>
+      <span className="brand-mark" aria-hidden="true" />
+      {siteTitle}
+    </>
+  );
+  return (
+    <div className={workspace ? "workspace-shell" : "public-shell"}>
+      {workspace && (
+        <aside className="workspace-rail">
+          <a className="wordmark" href="/">
+            {brand}
+          </a>
+          <nav aria-label="Workspace">
+            <a className="rail-link" href="/dashboard">
+              Dashboard
+            </a>
+          </nav>
+        </aside>
+      )}
       <header className="site-header">
         <div className="container header-content">
           {fullNavigation ? (
             <a className="wordmark" href="/">
-              {siteTitle}
+              {brand}
             </a>
           ) : (
             <Link className="wordmark" href="/">
-              {siteTitle}
+              {brand}
             </Link>
           )}
           <nav aria-label="Main">
@@ -36,6 +56,6 @@ export function SiteShell({
       <main className="container" id="main">
         {children}
       </main>
-    </>
+    </div>
   );
 }

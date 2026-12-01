@@ -1,0 +1,412 @@
+import { createHmac, timingSafeEqual } from "node:crypto";
+import { type Db, Long } from "mongodb";
+import { z } from "zod";
+import { HttpError } from "../http.ts";
+import {
+  reservePlanningAttempt,
+  withPlanningRetry,
+} from "../projects/planning-limit.ts";
+import { base, getProject, hash, loadDraft } from "../projects/repository.ts";
+import { type Idea, type Plan, validatePlan } from "./contracts.ts";
+import type { generateStoryboard } from "./planner";
+import {
+  expireStoryboards,
+  newestFirst,
+  receipts,
+  releaseSlot,
+  type StoryboardReceipt,
+} from "./receipts.ts";
+
+type Candidate = {
+  _id: string;
+  schemaVersion: 1;
+  ownerId: string;
+  projectId: string;
+  sourceDraftRevision: number;
+  content: Plan;
+  contentHash: string;
+  storyHash: string;
+  canonicalizationVersion: 1;
+  state: "review_ready";
+  estimatedDurationSeconds: number;
+  wordCount: number;
+  plannerConfig: { provider: "gemini"; model: string; promptVersion: string };
+  createdByJobId: string;
+  createdAt: Date;
+  updatedAt: Date;
+};
+const candidates = (db: Db) => db.collection<Candidate>("storyboards");
+
+function canonical(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(canonical);
+  if (value && typeof value === "object")
+    return Object.fromEntries(
+      Object.entries(value)
+        .sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0))
+        .map(([key, item]) => [key, canonical(item)]),
+    );
+  return value;
+}
+
+export function acceptStoryboard(
+  db: Db,
+  ownerId: string,
+  projectId: string,
+  key: string,
+  revision: number,
+  model: string,
+  configured: boolean,
+) {
+  const scope = { ownerId, projectId };
+  const keyHash = hash(key);
+  const requestHash = hash(
+    JSON.stringify([
+      "POST",
+      `/api/projects/${projectId}/storyboards`,
+      revision,
+    ]),
+  );
+  return withPlanningRetry(() =>
+    db.client.withSession((session) =>
+      session.withTransaction(
+        async () => {
+          const {
+            project,
+            draft,
+            scope: liveProject,
+          } = await loadDraft(db, ownerId, projectId, session);
+          const expired =
+            project.activeJobId &&
+            (await expireStoryboards(db, scope, project.activeJobId, session));
+          const existing = await receipts(db).findOne(
+            { ...scope, keyHash },
+            { session },
+          );
+          if (existing) {
+            if (existing.requestHash !== requestHash)
+              throw new HttpError(
+                409,
+                "IDEMPOTENCY_KEY_REUSED",
+                "Use the original request with this command key.",
+              );
+            return { receipt: existing };
+          }
+          if (draft.revision !== revision)
+            throw new HttpError(
+              409,
+              "REVISION_CONFLICT",
+              "The saved idea changed. Review the latest version first.",
+              {
+                currentRevision: draft.revision,
+              },
+            );
+          if (!draft.topic.trim())
+            throw new HttpError(
+              422,
+              "INVALID_DRAFT",
+              "Save a topic before generating a storyboard.",
+            );
+          if (draft.voicePreset !== "daniel-test")
+            throw new HttpError(
+              422,
+              "VOICE_UNAVAILABLE",
+              "Select the Daniel test voice first.",
+            );
+          const runningIdeas = await db
+            .collection("ideaSuggestions")
+            .findOne(
+              { ...scope, state: "running", deadline: { $gt: new Date() } },
+              { session, projection: { _id: 1 } },
+            );
+          if ((project.activeJobId && !expired) || runningIdeas)
+            throw new HttpError(
+              409,
+              "PROJECT_BUSY",
+              "Another project operation is already running.",
+            );
+          if (!configured)
+            throw new HttpError(
+              503,
+              "PROVIDER_CONFIGURATION",
+              "Storyboard generation is unavailable until Gemini is configured.",
+            );
+
+          await reservePlanningAttempt(db, ownerId, session);
+          const now = new Date();
+          const receipt: StoryboardReceipt = {
+            ...base("job", ownerId, now),
+            ...scope,
+            keyHash,
+            requestHash,
+            sourceDraftRevision: revision,
+            model,
+            state: "running",
+            storyboardId: null,
+            errorCode: null,
+            issueCodes: [],
+            deadline: new Date(now.getTime() + 75_000),
+          };
+          const claimed = await db
+            .collection<typeof project>("projects")
+            .updateOne(
+              {
+                ...liveProject,
+                activeJobId: { $exists: false },
+                contentRevision: expired
+                  ? project.contentRevision.add(Long.ONE)
+                  : project.contentRevision,
+              },
+              {
+                $set: { activeJobId: receipt._id },
+                $inc: { contentRevision: Long.ONE },
+              },
+              { session },
+            );
+          if (!claimed.matchedCount)
+            throw new HttpError(
+              409,
+              "PROJECT_BUSY",
+              "Another project operation is already running.",
+            );
+          await receipts(db).insertOne(receipt, { session });
+          return {
+            receipt,
+            idea: {
+              topic: draft.topic,
+              audience: draft.audience,
+              notes: draft.notes,
+              voicePreset: draft.voicePreset,
+            },
+          };
+        },
+        { readConcern: { level: "snapshot" }, writeConcern: { w: "majority" } },
+      ),
+    ),
+  );
+}
+
+export function latestStoryboardRequest(
+  db: Db,
+  ownerId: string,
+  projectId: string,
+) {
+  return db.client.withSession((session) =>
+    session.withTransaction(async () => {
+      const { project } = await loadDraft(db, ownerId, projectId, session);
+      const scope = { ownerId, projectId };
+      if (project.activeJobId)
+        await expireStoryboards(db, scope, project.activeJobId, session);
+      return receipts(db).findOne(scope, { sort: newestFirst, session });
+    }),
+  );
+}
+
+class StoryboardDeadlineElapsed extends Error {}
+
+export function finishStoryboard(
+  db: Db,
+  receipt: StoryboardReceipt,
+  idea: Idea,
+  outcome: Awaited<ReturnType<typeof generateStoryboard>>,
+  promptVersion: string,
+) {
+  const { ownerId, projectId } = receipt;
+  const scope = { ownerId, projectId };
+  const checked =
+    outcome.state === "completed"
+      ? validatePlan(outcome.plan, idea)
+      : undefined;
+  return db.client
+    .withSession((session) =>
+      session.withTransaction(
+        async () => {
+          const { project } = await loadDraft(db, ownerId, projectId, session);
+          const now = new Date();
+          const current = await receipts(db).findOne(
+            { ...scope, _id: receipt._id },
+            { session },
+          );
+          if (!current) throw new Error("Storyboard receipt is missing.");
+          if (current.state !== "running") return current;
+          if (project.activeJobId !== receipt._id)
+            throw new Error("Storyboard lost its active slot.");
+          let state: StoryboardReceipt["state"] = "failed";
+          let storyboardId: string | null = null;
+          let errorCode: string | null = "STORYBOARD_INVALID";
+          let issueCodes = checked?.issues.map(({ code }) => code) ?? [];
+          if (outcome.state !== "completed") {
+            state = outcome.state;
+            errorCode = outcome.errorCode;
+            issueCodes = outcome.issues?.map(({ code }) => code) ?? [];
+          } else if (checked?.plan && checked.wordCount) {
+            const { plan, wordCount } = checked;
+            const story = {
+              ...plan,
+              scenes: plan.scenes.map(({ events, ...scene }) => {
+                void events;
+                return scene;
+              }),
+            };
+            const row: Candidate = {
+              ...base("stb", ownerId, now),
+              ...scope,
+              sourceDraftRevision: receipt.sourceDraftRevision,
+              content: plan,
+              contentHash: hash(JSON.stringify(canonical(plan))),
+              storyHash: hash(JSON.stringify(canonical(story))),
+              canonicalizationVersion: 1,
+              state: "review_ready",
+              estimatedDurationSeconds: (wordCount * 60) / 150,
+              wordCount,
+              plannerConfig: {
+                provider: "gemini",
+                model: receipt.model,
+                promptVersion,
+              },
+              createdByJobId: receipt._id,
+            };
+            await candidates(db).insertOne(row, { session });
+            state = "completed";
+            storyboardId = row._id;
+            errorCode = null;
+          }
+          const changes = {
+            state,
+            storyboardId,
+            errorCode,
+            issueCodes: [...new Set(issueCodes)],
+            updatedAt: now,
+          };
+          const committed = await receipts(db).updateOne(
+            {
+              ...scope,
+              _id: receipt._id,
+              state: "running",
+              $expr: { $gt: ["$deadline", "$$NOW"] },
+            },
+            { $set: changes },
+            { session },
+          );
+          if (!committed.matchedCount) throw new StoryboardDeadlineElapsed();
+          if (!(await releaseSlot(db, scope, receipt._id, session)))
+            throw new Error("Storyboard could not commit its receipt.");
+          return { ...current, ...changes };
+        },
+        { readConcern: { level: "snapshot" }, writeConcern: { w: "majority" } },
+      ),
+    )
+    .catch((error: unknown) => {
+      if (!(error instanceof StoryboardDeadlineElapsed)) throw error;
+      // The failed deadline guard rolled back the candidate insert.
+      return db.client.withSession((session) =>
+        session.withTransaction(async () => {
+          await expireStoryboards(db, scope, receipt._id, session);
+          const current = await receipts(db).findOne(
+            { ...scope, _id: receipt._id },
+            { session },
+          );
+          if (!current || current.state === "running")
+            throw new Error("Storyboard expiry could not be recorded.");
+          return current;
+        }),
+      );
+    });
+}
+
+function summary(row: Candidate, currentRevision: number) {
+  return {
+    id: row._id,
+    projectId: row.projectId,
+    parentId: null,
+    approvalId: null,
+    changeSummary: null,
+    changedSceneIds: [],
+    warnings: [],
+    title: row.content.title,
+    state: row.state,
+    sourceDraftRevision: row.sourceDraftRevision,
+    stale: row.sourceDraftRevision !== currentRevision,
+    contentHash: row.contentHash,
+    storyHash: row.storyHash,
+    estimatedDurationSeconds: row.estimatedDurationSeconds,
+    wordCount: row.wordCount,
+    createdAt: row.createdAt.toISOString(),
+  };
+}
+export async function getStoryboard(db: Db, ownerId: string, id: string) {
+  const row = await candidates(db).findOne({ _id: id, ownerId });
+  if (!row) throw new HttpError(404, "NOT_FOUND", "Storyboard not found.");
+  const project = await getProject(db, ownerId, row.projectId);
+  return { ...summary(row, project.draftRevision), content: row.content };
+}
+
+export const storyboardId = z.string().regex(/^stb_[0-9a-f]{32}$/);
+const cursorPosition = z.tuple([z.iso.datetime(), storyboardId, z.int()]);
+const pageOrder = (date: Date, id: string) => ({
+  $or: [{ createdAt: { $lt: date } }, { createdAt: date, _id: { $lt: id } }],
+});
+export async function listStoryboards(
+  db: Db,
+  ownerId: string,
+  projectId: string,
+  secret: string,
+  limit: number,
+  cursor?: string,
+) {
+  const project = await getProject(db, ownerId, projectId);
+  const sign = (payload: string) =>
+    createHmac("sha256", secret)
+      .update(
+        JSON.stringify(["storyboard-history-v1", ownerId, projectId, payload]),
+      )
+      .digest();
+  let after: ReturnType<typeof pageOrder> | undefined;
+  if (cursor !== undefined) {
+    const parts =
+      cursor.length <= 2_048 &&
+      cursor.match(/^([A-Za-z0-9_-]+)\.([A-Za-z0-9_-]{43})$/);
+    if (parts) {
+      const [, payload, signature] = parts;
+      const bytes = Buffer.from(signature, "base64url");
+      if (
+        bytes.toString("base64url") === signature &&
+        timingSafeEqual(bytes, sign(payload))
+      ) {
+        const [date, id, expiry] = cursorPosition.parse(
+          JSON.parse(Buffer.from(payload, "base64url").toString("utf8")),
+        );
+        if (expiry > Date.now()) after = pageOrder(new Date(date), id);
+      }
+    }
+    if (!after)
+      throw new HttpError(
+        400,
+        "INVALID_CURSOR",
+        "Start a new storyboard history list.",
+      );
+  }
+  const rows = await candidates(db)
+    .find(
+      { ownerId, projectId, ...after },
+      { sort: newestFirst, limit: limit + 1 },
+    )
+    .toArray();
+  const hasMore = rows.length > limit;
+  if (hasMore) rows.pop();
+  let nextCursor: string | null = null;
+  const last = rows.at(-1);
+  if (hasMore && last) {
+    const payload = Buffer.from(
+      JSON.stringify([
+        last.createdAt.toISOString(),
+        last._id,
+        Date.now() + 86_400_000,
+      ]),
+    ).toString("base64url");
+    nextCursor = `${payload}.${sign(payload).toString("base64url")}`;
+  }
+  return {
+    data: rows.map((row) => summary(row, project.draftRevision)),
+    page: { hasMore, nextCursor },
+  };
+}

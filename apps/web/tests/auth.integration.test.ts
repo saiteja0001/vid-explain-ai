@@ -6,6 +6,7 @@ import { createServer } from "node:net";
 import { createRequire } from "node:module";
 import { test } from "node:test";
 import { setTimeout } from "node:timers/promises";
+import { Collection } from "mongodb";
 import { createAuthEngine, signInWithPassword } from "../src/auth/engine.ts";
 import { createDatabaseClient } from "../src/db/connection.ts";
 import { applyDatabaseFoundation } from "../src/db/foundation.ts";
@@ -14,6 +15,12 @@ import {
   applyIdeaSuggestionSchema,
   applyProjectSchema,
 } from "../src/projects/migration.ts";
+import { applyStoryboardSchema } from "../src/storyboards/migration.ts";
+import { applyStoryboardEditorSchema } from "../src/storyboards/editor-migration.ts";
+import {
+  acceptStoryboard,
+  finishStoryboard,
+} from "../src/storyboards/repository.ts";
 
 const require = createRequire(import.meta.url);
 
@@ -35,7 +42,7 @@ function cookieHeader(response: Response) {
     .join("; ");
 }
 
-test("invite-only accounts, private sessions, throttling and revocation", async () => {
+test("invite-only accounts, private sessions, throttling and revocation", async (t) => {
   const uri = process.env.MONGODB_TEST_URI;
   assert.ok(uri, "Set MONGODB_TEST_URI to a disposable MongoDB replica set.");
   const database = `videxplain_auth_test_${randomBytes(12).toString("hex")}`;
@@ -145,6 +152,7 @@ test("invite-only accounts, private sessions, throttling and revocation", async 
           MONGODB_MIGRATION_URI: "",
           GEMINI_API_KEY: "fixture-gemini",
           GEMINI_BRAINSTORM_MODEL: "gemini-3.5-flash-lite",
+          GEMINI_STORYBOARD_MODEL: "gemini-3.8-flash",
           ELEVENLABS_API_KEY: "fixture-elevenlabs",
           ELEVENLABS_DANIEL_VOICE_ID: "fixture-daniel",
         },
@@ -338,6 +346,13 @@ test("invite-only accounts, private sessions, throttling and revocation", async 
     assert.equal((await request("/api/readiness")).status, 503);
     assert.equal(await applyIdeaSuggestionSchema(db), "applied");
     assert.equal(await applyIdeaSuggestionSchema(db), "already applied");
+    assert.equal((await request("/api/readiness")).status, 503);
+    assert.equal(await applyStoryboardSchema(db), "applied");
+    assert.equal(await applyStoryboardSchema(db), "already applied");
+    assert.equal((await request("/api/readiness")).status, 503);
+    assert.equal(await applyStoryboardEditorSchema(db), "applied");
+    assert.equal(await applyStoryboardEditorSchema(db), "already applied");
+    assert.equal(await applyIdeaDraftSchema(db), "already applied");
     assert.equal(await applyProjectSchema(db), "already applied");
     assert.deepEqual(
       await db
@@ -805,8 +820,336 @@ test("invite-only accounts, private sessions, throttling and revocation", async 
       (await receiptCollection.findOne({ _id: latest._id }))?.state,
       "unknown",
     );
+
+    const storyPath = `/${idea.id}/storyboards`;
+    const latestStoryPath = `/${idea.id}/storyboard-requests/latest`;
+    const storyInput = { expectedDraftRevision: 2 };
+    const storyKey = randomBytes(16).toString("hex");
+    const submitStoryboard = (input = storyInput, key = storyKey) =>
+      projectRequest(storyPath, "POST", firstCookie, input, key);
+    assert.equal(
+      (
+        await projectRequest(
+          storyPath,
+          "POST",
+          secondCookie,
+          storyInput,
+          storyKey,
+        )
+      ).status,
+      404,
+    );
+    assert.equal(
+      (await submitStoryboard({ expectedDraftRevision: 1 })).status,
+      409,
+    );
+    assert.equal(
+      (await (await projectRequest(latestStoryPath)).json()).data,
+      null,
+    );
+    const generated = submitStoryboard();
+    const storyReceipts = db.collection<{ _id: string; projectId: string }>(
+      "storyboardRequests",
+    );
+    for (let attempt = 0; attempt < 40; attempt++) {
+      if (await storyReceipts.findOne({ projectId: idea.id })) break;
+      await setTimeout(20);
+    }
+    const [storyReplay, storyBusy, brainstormBusy] = await Promise.all([
+      submitStoryboard(),
+      submitStoryboard(storyInput, randomBytes(16).toString("hex")),
+      submitIdeas(
+        { ...command, prompt: "While storyboard runs" },
+        randomBytes(16).toString("hex"),
+      ),
+    ]);
+    assert.equal(storyReplay.status, 202);
+    assert.equal(storyReplay.headers.get("idempotency-replayed"), "true");
+    assert.equal(storyBusy.status, 409);
+    assert.equal(brainstormBusy.status, 409);
+    const storyboardResponse = await generated;
+    assert.equal(storyboardResponse.status, 200);
+    const { data: storyReceipt } = await storyboardResponse.json();
+    assert.equal(storyReceipt.state, "completed", JSON.stringify(storyReceipt));
+    assert.equal(output.split("Storyboard fixture initial").length - 1, 1);
+    assert.equal(output.split("Storyboard fixture repair").length - 1, 1);
+    assert.deepEqual(
+      (await (await submitStoryboard()).json()).data,
+      storyReceipt,
+    );
+    assert.equal(
+      (await submitStoryboard({ expectedDraftRevision: 1 })).status,
+      409,
+    );
+    const candidatePath = `/api/storyboards/${storyReceipt.storyboardId}`;
+    const getCandidate = (cookie = firstCookie) =>
+      request(candidatePath, { headers: { Cookie: cookie } });
+    assert.equal((await getCandidate(secondCookie)).status, 404);
+    const { data: candidate } = await (await getCandidate()).json();
+    assert.equal(candidate.content.scenes.length, 3);
+    assert.equal(candidate.stale, false);
+    assert.ok(
+      candidate.estimatedDurationSeconds >= 60 &&
+        candidate.estimatedDurationSeconds <= 90,
+    );
+    assert.match(candidate.storyHash, /^[0-9a-f]{64}$/);
+    assert.deepEqual(
+      (await (await projectRequest(ideaPath)).json()).data,
+      savedDraft,
+    );
+    const {
+      data: [listedStoryboard],
+    } = await (await projectRequest(storyPath)).json();
+    assert.equal(listedStoryboard.id, candidate.id);
+    assert.equal(listedStoryboard.content, undefined);
+    await assert.rejects(
+      db.collection<{ _id: string }>("storyboards").updateOne(
+        { _id: candidate.id },
+        {
+          $set: { "content.scenes.0.visual.component": "unknown-component" },
+        },
+      ),
+      { code: 121 },
+    );
+    const { data: secondStoryboard } = await (
+      await submitStoryboard(storyInput, randomBytes(16).toString("hex"))
+    ).json();
+    assert.equal(secondStoryboard.state, "completed");
+    const firstStoryboardPage = await (
+      await projectRequest(`${storyPath}?limit=1`)
+    ).json();
+    assert.equal(firstStoryboardPage.data[0].id, secondStoryboard.storyboardId);
+    const nextStoryboardPage = await (
+      await projectRequest(
+        `${storyPath}?limit=1&cursor=${encodeURIComponent(firstStoryboardPage.page.nextCursor)}`,
+      )
+    ).json();
+    assert.equal(nextStoryboardPage.data[0].id, candidate.id);
+    assert.equal(nextStoryboardPage.page.hasMore, false);
+    assert.equal(
+      (await projectRequest(`${storyPath}?limit=1&limit=2`)).status,
+      422,
+    );
+    assert.equal(
+      (await projectRequest(`${storyPath}?cursor=tampered`)).status,
+      400,
+    );
+    assert.equal(
+      (
+        await request(`/storyboards/${candidate.id}`, {
+          headers: { Cookie: firstCookie },
+        })
+      ).status,
+      200,
+    );
+
+    const applyPath = `${ideaPath}/apply`;
+    const applyKey = randomBytes(16).toString("hex");
+    const applyInput = {
+      expectedDraftRevision: 2,
+      storyboardId: candidate.id,
+      expectedContentHash: candidate.contentHash,
+    };
+    const applyCandidate = (input = applyInput) =>
+      projectRequest(applyPath, "POST", firstCookie, input, applyKey);
+    assert.equal(
+      (
+        await projectRequest(
+          applyPath,
+          "POST",
+          secondCookie,
+          applyInput,
+          applyKey,
+        )
+      ).status,
+      404,
+    );
+    assert.equal(
+      (
+        await applyCandidate({
+          ...applyInput,
+          expectedContentHash: "a".repeat(64),
+        })
+      ).status,
+      409,
+    );
+    const applied = await applyCandidate();
+    assert.equal(applied.status, 200);
+    const { data: appliedDraft } = await applied.json();
+    assert.equal(appliedDraft.revision, 3);
+    assert.equal(appliedDraft.sourceStoryboardId, candidate.id);
+    assert.equal(appliedDraft.validation.valid, true);
+    assert.equal(
+      (await (await projectRequest(`/${idea.id}`)).json()).data
+        .currentStoryboardId,
+      candidate.id,
+    );
+
+    const duplicateScenes = structuredClone(candidate.content);
+    duplicateScenes.scenes[1].id = duplicateScenes.scenes[0].id;
+    const rejectedScenes = await projectRequest(ideaPath, "PATCH", firstCookie, {
+      expectedRevision: 3,
+      changes: { editablePlan: duplicateScenes },
+    });
+    assert.equal(rejectedScenes.status, 422);
+    assert.deepEqual((await (await projectRequest(ideaPath)).json()).data, appliedDraft);
+
+    const edited = structuredClone(candidate.content);
+    edited.scenes[0].narration = "";
+    edited.scenes[0].visual.data.labels[0] = "Edited label";
+    const editedResponse = await projectRequest(
+      ideaPath,
+      "PATCH",
+      firstCookie,
+      {
+        expectedRevision: 3,
+        changes: { editablePlan: edited },
+      },
+    );
+    assert.equal(editedResponse.status, 200);
+    const { data: editedDraft } = await editedResponse.json();
+    assert.equal(editedDraft.revision, 4);
+    assert.equal(editedDraft.validation.valid, false);
+    assert.deepEqual(editedDraft.editablePlan, edited);
+    assert.deepEqual(
+      (await (await getCandidate()).json()).data.content,
+      candidate.content,
+    );
+    assert.equal(
+      (
+        await projectRequest(ideaPath, "PATCH", firstCookie, {
+          expectedRevision: 3,
+          changes: { editablePlan: edited },
+        })
+      ).status,
+      409,
+    );
+    const applyReplay = await applyCandidate();
+    assert.equal(applyReplay.headers.get("idempotency-replayed"), "true");
+    assert.deepEqual((await applyReplay.json()).data, appliedDraft);
+    assert.equal(
+      (await applyCandidate({ ...applyInput, expectedDraftRevision: 4 }))
+        .status,
+      409,
+    );
+
+    const updatedAfterStoryboard = await projectRequest(
+      ideaPath,
+      "PATCH",
+      firstCookie,
+      {
+        expectedRevision: 4,
+        changes: { topic: "Invalid storyboard" },
+      },
+    );
+    assert.equal(updatedAfterStoryboard.status, 200);
+    const { data: staleWorkingCopy } = await updatedAfterStoryboard.json();
+    assert.equal(staleWorkingCopy.planStale, true);
+    assert.deepEqual(staleWorkingCopy.editablePlan, edited);
+    assert.equal(
+      (
+        await request(`/projects/${idea.id}/storyboard`, {
+          headers: { Cookie: secondCookie },
+        })
+      ).status,
+      404,
+    );
+    const { data: invalidStory } = await (
+      await submitStoryboard(
+        { expectedDraftRevision: 5 },
+        randomBytes(16).toString("hex"),
+      )
+    ).json();
+    assert.equal(invalidStory.errorCode, "STORYBOARD_INVALID");
+    assert.deepEqual(invalidStory.issueCodes, ["CUE_NOT_FOUND"]);
+    assert.equal(invalidStory.storyboardId, null);
+    assert.equal(
+      await db.collection("storyboards").countDocuments({ projectId: idea.id }),
+      2,
+    );
+    assert.equal((await (await getCandidate()).json()).data.stale, true);
+    await storyReceipts.updateOne(
+      { _id: invalidStory.id },
+      { $set: { state: "running", deadline: new Date(0) } },
+    );
+    await db
+      .collection<{ _id: string }>("projects")
+      .updateOne({ _id: idea.id }, { $set: { activeJobId: invalidStory.id } });
+    const { data: expiredStoryboard } = await (
+      await projectRequest(latestStoryPath)
+    ).json();
+    assert.equal(expiredStoryboard.state, "unknown");
+    assert.equal(
+      (await (await projectRequest(`/${idea.id}`)).json()).data.activeJobId,
+      null,
+    );
+    const late = await acceptStoryboard(
+      db,
+      body.data.user.id,
+      idea.id,
+      randomBytes(16).toString("hex"),
+      5,
+      "gemini-fixture",
+      true,
+    );
+    assert.ok(late.idea);
+    const deadline = Date.now() + 2_000;
+    await storyReceipts.updateOne(
+      { _id: late.receipt._id },
+      { $set: { deadline: new Date(deadline) } },
+    );
+    const insertOne = Collection.prototype.insertOne;
+    const delayedInsert = t.mock.method(
+      Collection.prototype,
+      "insertOne",
+      async function (
+        this: Collection,
+        ...args: Parameters<Collection["insertOne"]>
+      ) {
+        const result = await insertOne.apply(this, args);
+        if (this.collectionName === "storyboards") {
+          assert.ok(
+            Date.now() < deadline,
+            "The candidate insert should start before expiry.",
+          );
+          await setTimeout(Math.max(0, deadline - Date.now()) + 100);
+        }
+        return result;
+      },
+    );
+    try {
+      const result = await finishStoryboard(
+        db,
+        late.receipt,
+        late.idea,
+        {
+          state: "completed",
+          plan: candidate.content,
+          wordCount: candidate.wordCount,
+        },
+        "fixture",
+      );
+      assert.equal(result.state, "unknown");
+      assert.equal(result.storyboardId, null);
+    } finally {
+      delayedInsert.mock.restore();
+    }
+    assert.equal(
+      await db
+        .collection("storyboards")
+        .countDocuments({ createdByJobId: late.receipt._id }),
+      0,
+    );
+    assert.equal(
+      (await (await projectRequest(`/${idea.id}`)).json()).data.activeJobId,
+      null,
+    );
     const quotaProject = await projectRequest(
-      "", "POST", firstCookie, {}, randomBytes(16).toString("hex"),
+      "",
+      "POST",
+      firstCookie,
+      {},
+      randomBytes(16).toString("hex"),
     );
     assert.equal(quotaProject.status, 201);
     const { data: anotherProject } = await quotaProject.json();
@@ -814,36 +1157,58 @@ test("invite-only accounts, private sessions, throttling and revocation", async 
     if (remainingWindow < 12_000) await setTimeout(remainingWindow + 100);
     const now = new Date();
     const start = Math.floor(now.getTime() / 60_000) * 60_000;
-    const digest = (value: string) => createHash("sha256").update(value).digest("hex");
+    const digest = (value: string) =>
+      createHash("sha256").update(value).digest("hex");
     const subjectHash = digest(JSON.stringify(["planning", body.data.user.id]));
     const bucketId = `rate_${digest(`${subjectHash}:${start}`).slice(0, 32)}`;
-    const planningBuckets = db.collection<{ _id: string; count: number }>("rateLimitBuckets");
-    await planningBuckets.updateOne({ _id: bucketId }, {
-      $set: { count: 9, updatedAt: now },
-      $setOnInsert: {
-        schemaVersion: 1,
-        action: "planning",
-        subjectHash,
-        windowStart: new Date(start),
-        expiresAt: new Date(start + 60_000),
-        createdAt: now,
+    const planningBuckets = db.collection<{ _id: string; count: number }>(
+      "rateLimitBuckets",
+    );
+    await planningBuckets.updateOne(
+      { _id: bucketId },
+      {
+        $set: { count: 9, updatedAt: now },
+        $setOnInsert: {
+          schemaVersion: 1,
+          action: "planning",
+          subjectHash,
+          windowStart: new Date(start),
+          expiresAt: new Date(start + 60_000),
+          createdAt: now,
+        },
       },
-    }, { upsert: true });
+      { upsert: true },
+    );
     const attempt = (path: string, revision: number) => {
       const key = randomBytes(16).toString("hex");
-      return () => projectRequest(path, "POST", firstCookie, {
-        expectedDraftRevision: revision,
-        prompt: "Planning quota check",
-      }, key);
+      return () =>
+        projectRequest(
+          path,
+          "POST",
+          firstCookie,
+          {
+            expectedDraftRevision: revision,
+            prompt: "Planning quota check",
+          },
+          key,
+        );
     };
-    const requests = [attempt(suggestionPath, 2), attempt(`/${anotherProject.id}/idea-suggestions`, 1)];
+    const requests = [
+      attempt(suggestionPath, 5),
+      attempt(`/${anotherProject.id}/idea-suggestions`, 1),
+    ];
     const quotaResults = await Promise.all(requests.map((send) => send()));
-    assert.deepEqual(quotaResults.map(({ status }) => status).sort(), [200, 429]);
+    assert.deepEqual(
+      quotaResults.map(({ status }) => status).sort(),
+      [200, 429],
+    );
     const quotaRejection = quotaResults.find(({ status }) => status === 429);
     assert.ok(quotaRejection);
     assert.equal((await quotaRejection.json()).error.code, "RATE_LIMITED");
     assert.ok(Number(quotaRejection.headers.get("retry-after")) > 0);
-    const acceptedIndex = quotaResults.findIndex(({ status }) => status === 200);
+    const acceptedIndex = quotaResults.findIndex(
+      ({ status }) => status === 200,
+    );
     const freeReplay = await requests[acceptedIndex]();
     assert.equal(freeReplay.status, 200);
     assert.equal(freeReplay.headers.get("idempotency-replayed"), "true");

@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { IdeaSuggestions } from "./idea-suggestions";
 import { jsonCommand, projectApi, ProjectRequestError } from "./project-api";
+import { StoryboardGeneration } from "./storyboard-generation";
 import { VoicePreview } from "./voice-preview";
 
 const fields = [
@@ -49,6 +50,7 @@ export function IdeaEditor({
   const [forceSave, setForceSave] = useState(false);
   const url = `/api/projects/${projectId}/draft`;
   const dirty = forceSave || !sameInputs(text, saved);
+  const settled = !dirty && !saving && !failure && !remote;
   const tooLong = fields.find(
     ({ key, limit }) => [...text[key]].length > limit,
   );
@@ -149,8 +151,9 @@ export function IdeaEditor({
   }
 
   return (
-    <>
-      <div className="session-form idea-fields">
+    <div className="studio-columns idea-studio">
+      <div className="studio-card session-form idea-fields">
+        <h2>Shape your explainer brief</h2>
         {fields.map(({ key, name }) => (
           <label key={key}>
             {name}
@@ -248,13 +251,25 @@ export function IdeaEditor({
           </section>
         )}
       </div>
-      <IdeaSuggestions
-        projectId={projectId}
-        ownerId={ownerId}
-        revision={saved.revision}
-        settled={!dirty && !saving && !failure && !remote}
-        onUseIdea={(topic) => setText((current) => ({ ...current, topic }))}
-      />
-    </>
+      <aside className="idea-tools">
+        <IdeaSuggestions
+          projectId={projectId}
+          ownerId={ownerId}
+          revision={saved.revision}
+          settled={settled}
+          onUseIdea={(topic) => setText((current) => ({ ...current, topic }))}
+        />
+        <StoryboardGeneration
+          projectId={projectId}
+          ownerId={ownerId}
+          revision={saved.revision}
+          canGenerate={
+            settled &&
+            Boolean(saved.topic.trim()) &&
+            saved.voicePreset === voice.id
+          }
+        />
+      </aside>
+    </div>
   );
 }

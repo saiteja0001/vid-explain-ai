@@ -3,6 +3,7 @@ import { verifyDatabaseFoundation } from "../db/foundation.ts";
 import { applyMigration, verifyMigration } from "../db/migrations.ts";
 import {
   blankDraftCollection,
+  editableDraftCollection,
   ideaDraftCollection,
   ideaSuggestionCollection,
   projectCollections,
@@ -12,7 +13,9 @@ const migration = {
   migrationName: "002-projects",
   migrationId: "mig_projects00000001",
   collections: projectCollections,
-  compatibleValidators: { drafts: [ideaDraftCollection.validator] },
+  compatibleValidators: {
+    drafts: [ideaDraftCollection.validator, editableDraftCollection.validator],
+  },
 };
 
 const draftMigration = {
@@ -20,6 +23,7 @@ const draftMigration = {
   migrationId: "mig_ideadrafts000001",
   collections: [ideaDraftCollection],
   predecessorValidators: { drafts: blankDraftCollection.validator },
+  compatibleValidators: { drafts: [editableDraftCollection.validator] },
 };
 
 const suggestionMigration = {
@@ -56,7 +60,7 @@ export function verifyProjectSchema(db: Db, signal?: AbortSignal) {
 }
 
 const verificationTtlMs = 30_000;
-function cacheVerification(verify: typeof verifyProjectSchema) {
+export function cacheVerification(verify: typeof verifyProjectSchema) {
   const cache = new WeakMap<Db, { expiresAt: number; check: Promise<void> }>();
   return (db: Db) => {
     const cached = cache.get(db);

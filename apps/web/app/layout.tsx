@@ -1,9 +1,7 @@
 import type { Metadata } from "next";
 import type { ReactNode } from "react";
-import "@fontsource/inter/400.css";
-import "@fontsource/inter/500.css";
-import "@fontsource/inter/800.css";
-import "@fontsource/plus-jakarta-sans/800.css";
+import "@fontsource-variable/dm-sans/wght.css";
+import "@fontsource-variable/jetbrains-mono/wght.css";
 import "./globals.css";
 import { siteTitle } from "@/site-title";
 

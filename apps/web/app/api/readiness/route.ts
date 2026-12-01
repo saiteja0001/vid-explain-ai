@@ -5,6 +5,8 @@ import {
   verifyIdeaSuggestionSchema,
   verifyProjectSchema,
 } from "@/src/projects/migration";
+import { verifyStoryboardSchema } from "@/src/storyboards/migration";
+import { verifyStoryboardEditorSchema } from "@/src/storyboards/editor-migration";
 
 export const runtime = "nodejs";
 
@@ -18,6 +20,8 @@ export async function GET() {
       verifyProjectSchema(db, signal),
       verifyIdeaDraftSchema(db, signal),
       verifyIdeaSuggestionSchema(db, signal),
+      verifyStoryboardSchema(db, signal),
+      verifyStoryboardEditorSchema(db, signal),
     ]);
     return Response.json({ status: "ready" }, { headers });
   } catch {

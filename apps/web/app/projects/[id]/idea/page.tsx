@@ -31,6 +31,7 @@ export default async function IdeaPage({
     ]);
     return (
       <SiteShell
+        workspace
         fullNavigation
         navigation={
           <a className="navigation-link" href="/dashboard">
@@ -38,8 +39,16 @@ export default async function IdeaPage({
           </a>
         }
       >
-        <section className="content-state">
-          <h1>{project.title}</h1>
+        <section className="content-state studio-page">
+          <div className="studio-heading">
+            <h1>{project.title}</h1>
+            <nav className="project-steps" aria-label="Project workflow">
+              <span aria-current="step">Idea</span>
+              {draft.editablePlan && (
+                <a href={`/projects/${id.data}/storyboard`}>Storyboard</a>
+              )}
+            </nav>
+          </div>
           <IdeaEditor
             key={id.data}
             initial={draft}

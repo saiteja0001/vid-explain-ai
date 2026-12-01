@@ -516,7 +516,9 @@ A planner call can make at most two provider requests: one initial request and o
 
 ## F09b implemented API boundary — October 2, 2026
 
-This section supersedes S03's future `202 JobView` contract for the current internal slice. F13 still owns Inngest/durable workers. All endpoints require an admitted cookie session and a live owner-matching project; foreign/missing/deleted resources return 404. Responses are private/no-store and use the existing `{data,meta:{requestId}}` / safe error envelopes. Full machine-readable contracts are in `design/projects.openapi.json`.
+The current checkout implements this bounded request with migration `005-storyboard-candidates`. It adds a read-only candidate page and history in the Idea Studio. Receipts include `issueCodes` for terminal validation errors. The later queue checkpoint describes a separate design milestone. [HTTP contract](apps/web/src/storyboards/http.ts) · [PlanV2 validation](apps/web/src/storyboards/contracts.ts)
+
+This section supersedes S03's future `202 JobView` contract for the current internal slice. F13 still owns Inngest/durable workers. All endpoints require an admitted cookie session and a live owner-matching project; foreign/missing/deleted resources return 404. Responses are private/no-store and use the existing `{data,meta:{requestId}}` / safe error envelopes.
 
 | Endpoint | Input | Implemented response |
 | --- | --- | --- |
@@ -549,7 +551,7 @@ Worker policy: four model calls maximum including all validation repairs and tra
 
 ## F10b1 — Editable storyboard draft API (implemented October 6, 2026)
 
-This backend checkpoint implements S06 and extends P07; the Cinema editing controls are F10b2. Generated candidates remain immutable. No approval, restoration endpoint, AI revision, rendering or publishing is added.
+This checkpoint implements S06 and extends P07. The current checkout connects both routes to the storyboard editor, including narration and in-frame text autosave. Generated candidates remain immutable. Approval, revision chat, and rendering are later milestones.
 
 - `POST /api/projects/:id/draft/apply`: authenticated, admitted owner; same-origin JSON; Idempotency-Key required. Body `{expectedDraftRevision, storyboardId, expectedContentHash}`. Copies an owner/project-matching candidate into `editablePlan`, sets `sourceStoryboardId` and the selected candidate pointer, increments the shared draft revision, and stores the command result atomically. Response 200 DraftView. Foreign/missing resources return 404; revision/hash/key reuse conflicts return 409. Existing populated working copies are replaced only by this explicit, revision-checked action; future UI must make this clear.
 - Same-key/same-body replay returns the exact original result with `Idempotency-Replayed:true`, even if later edits exist. It does not apply again. Consumers must GET the current draft after recovery before treating the replay snapshot as current. Same key with different body returns `IDEMPOTENCY_KEY_REUSED`. Deleted projects refuse replays.

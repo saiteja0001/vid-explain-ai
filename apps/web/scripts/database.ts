@@ -16,6 +16,14 @@ import {
   verifyIdeaSuggestionSchema,
   verifyProjectSchema,
 } from "../src/projects/migration.ts";
+import {
+  applyStoryboardSchema,
+  verifyStoryboardSchema,
+} from "../src/storyboards/migration.ts";
+import {
+  applyStoryboardEditorSchema,
+  verifyStoryboardEditorSchema,
+} from "../src/storyboards/editor-migration.ts";
 
 const command = process.argv[2];
 if (command !== "setup" && command !== "check") {
@@ -40,13 +48,21 @@ if (command !== "setup" && command !== "check") {
       console.log(
         `MongoDB idea suggestions migration ${await applyIdeaSuggestionSchema(db)}.`,
       );
+      console.log(
+        `MongoDB storyboard migration ${await applyStoryboardSchema(db)}.`,
+      );
+      console.log(
+        `MongoDB storyboard editor migration ${await applyStoryboardEditorSchema(db)}.`,
+      );
     } else {
       await verifyDatabaseFoundation(db, AbortSignal.timeout(10_000));
       await verifyProjectSchema(db, AbortSignal.timeout(10_000));
       await verifyIdeaDraftSchema(db, AbortSignal.timeout(10_000));
       await verifyIdeaSuggestionSchema(db, AbortSignal.timeout(10_000));
+      await verifyStoryboardSchema(db, AbortSignal.timeout(10_000));
+      await verifyStoryboardEditorSchema(db, AbortSignal.timeout(10_000));
       console.log(
-        "MongoDB foundation, project, draft, and suggestion schemas are ready.",
+        "MongoDB foundation, project, draft, suggestion, and storyboard schemas are ready.",
       );
     }
   } catch (error) {

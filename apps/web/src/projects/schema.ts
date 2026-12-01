@@ -1,5 +1,8 @@
+import { z } from "zod";
+import { bsonSchema } from "../db/bson-schema.ts";
 import type { CollectionDefinition } from "../db/foundation-schema.ts";
 import { record } from "../db/foundation-schema.ts";
+import { editablePlanSchema } from "../storyboards/contracts.ts";
 
 const ownerId = { bsonType: "string", minLength: 1 };
 const reference = (prefix: string) => ({
@@ -157,6 +160,48 @@ export const ideaDraftCollection: CollectionDefinition = {
       },
     },
   },
+};
+
+export const editableDraftCollection: CollectionDefinition = {
+  ...ideaDraftCollection,
+  validator: {
+    $jsonSchema: {
+      ...ideaDraftCollection.validator.$jsonSchema,
+      properties: {
+        ...ideaDraftCollection.validator.$jsonSchema.properties,
+        editablePlan: {
+          anyOf: [
+            { bsonType: "null" },
+            bsonSchema(z.toJSONSchema(editablePlanSchema)),
+          ],
+        },
+        sourceStoryboardId: {
+          bsonType: ["null", "string"],
+          pattern: "^stb_[0-9a-f]{32}$",
+        },
+        planStale: { bsonType: "bool" },
+      },
+    },
+  },
+};
+
+export const storyboardApplyCollection: CollectionDefinition = {
+  name: "storyboardApplyCommands",
+  validator: record({
+    ownerId,
+    projectId,
+    keyHash: hash,
+    requestHash: hash,
+    snapshot: editableDraftCollection.validator.$jsonSchema,
+    conversationId,
+  }),
+  indexes: [
+    {
+      name: "storyboard_apply_key",
+      key: { ownerId: 1, projectId: 1, keyHash: 1 },
+      unique: true,
+    },
+  ],
 };
 
 export const ideaSuggestionCollection: CollectionDefinition = {

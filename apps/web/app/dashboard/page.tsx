@@ -13,10 +13,13 @@ export default async function DashboardPage() {
   if (session.status !== "active") redirect("/sign-in");
 
   return (
-    <SiteShell navigation={<SignOutButton />}>
-      <section className="content-state">
-        <h1>Dashboard</h1>
-        <p>Signed in as {session.data.user.email}.</p>
+    <SiteShell workspace navigation={<SignOutButton />}>
+      <section className="content-state studio-page">
+        <div className="studio-heading dashboard-welcome">
+          <h1>Ready to explain something clearly?</h1>
+          <p>Signed in as {session.data.user.email}.</p>
+        </div>
+        <h2>Projects</h2>
         <ProjectLibrary
           key={session.data.user.id}
           ownerId={session.data.user.id}

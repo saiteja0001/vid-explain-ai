@@ -3,9 +3,9 @@ import { z } from "zod";
 import { HttpError } from "../http";
 import type { IdeaSuggestion } from "./suggestions";
 
-class InvalidProviderResponse extends Error {}
+export class InvalidProviderResponse extends Error {}
 
-async function boundedBody(response: Response, limit: number) {
+export async function boundedBody(response: Response, limit: number) {
   const reader = response.body?.getReader();
   if (!reader) throw new InvalidProviderResponse();
   const chunks: Uint8Array[] = [];
@@ -37,6 +37,10 @@ async function boundedBody(response: Response, limit: number) {
 const defaultModel = "gemini-3.5-flash-lite";
 export function geminiConfig() {
   const model = process.env.GEMINI_BRAINSTORM_MODEL?.trim() || defaultModel;
+  return readGeminiConfig(model);
+}
+
+export function readGeminiConfig(model: string) {
   const key = process.env.GEMINI_API_KEY?.trim();
   return {
     model,
@@ -60,10 +64,10 @@ const ideas = z.strictObject({
         items.length,
     ),
 });
-const candidate = z.object({
+export const geminiEnvelope = z.object({
   candidates: z.tuple([
     z.object({
-      finishReason: z.literal("STOP"),
+      finishReason: z.string(),
       content: z.object({
         parts: z.array(
           z.object({
@@ -76,7 +80,7 @@ const candidate = z.object({
   ]),
 });
 
-function statusCode(status: number) {
+export function providerStatusCode(status: number) {
   if (status === 401 || status === 403) return "PROVIDER_AUTHORIZATION";
   if (status === 400 || status === 404) return "PROVIDER_CONFIGURATION";
   if (status === 429) return "PROVIDER_LIMIT";
@@ -167,11 +171,15 @@ export async function brainstorm(
     status = response.status;
     if (!response.ok) {
       void response.body?.cancel().catch(() => {});
-      category = statusCode(status);
+      category = providerStatusCode(status);
       return rejected("failed", category);
     }
     const bytes = await boundedBody(response, 128 * 1024);
-    const wire = candidate.parse(JSON.parse(new TextDecoder().decode(bytes)));
+    const wire = geminiEnvelope.parse(
+      JSON.parse(new TextDecoder().decode(bytes)),
+    );
+    if (wire.candidates[0].finishReason !== "STOP")
+      throw new InvalidProviderResponse();
     const output = wire.candidates[0].content.parts
       .filter(({ thought }) => !thought)
       .map(({ text }) => text ?? "")

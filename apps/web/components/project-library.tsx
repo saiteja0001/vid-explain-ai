@@ -128,7 +128,12 @@ function ProjectList({
         <ul className="project-list">
           {rows.map((project) => (
             <li key={project.id}>
-              <Link href={`/projects/${project.id}/idea`}>{project.title}</Link>
+              <Link
+                className="project-card-title"
+                href={`/projects/${project.id}/idea`}
+              >
+                {project.title}
+              </Link>
               <div className="project-actions">
                 <button
                   type="button"

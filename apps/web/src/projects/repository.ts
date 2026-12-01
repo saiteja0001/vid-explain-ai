@@ -7,6 +7,7 @@ import {
   MongoServerError,
 } from "mongodb";
 import { HttpError } from "../http.ts";
+import { type Plan, validatePlan } from "../storyboards/contracts.ts";
 import {
   decodeCursor,
   encodeCursor,
@@ -42,7 +43,8 @@ type Draft = RecordBase & {
   audience: string;
   notes: string;
   voicePreset: string;
-  editablePlan: null;
+  editablePlan: Plan | null;
+  sourceStoryboardId?: string | null;
   planStale: boolean;
   canonicalizationVersion: 1;
   contentHash: string;
@@ -131,7 +133,7 @@ export async function getProject(db: Db, owner: string, id: string) {
 }
 
 type DraftChanges = Partial<
-  Pick<Draft, "topic" | "audience" | "notes" | "voicePreset">
+  Pick<Draft, "topic" | "audience" | "notes" | "voicePreset" | "editablePlan">
 >;
 
 export async function loadDraft(
@@ -165,6 +167,25 @@ function draftView(draft: Draft, conversationId: string) {
     contentHash,
     updatedAt,
   } = draft;
+  const issues = draft.editablePlan
+    ? validatePlan(draft.editablePlan, draft).issues.map(({ path, code }) => ({
+        path: path ? `editablePlan.${path}` : "editablePlan",
+        code,
+        message: "Review this storyboard field before approval.",
+      }))
+    : [
+        {
+          path: "editablePlan",
+          code: "STORYBOARD_REQUIRED",
+          message: "A storyboard is required.",
+        },
+      ];
+  if (draft.planStale)
+    issues.unshift({
+      path: "editablePlan",
+      code: "PLAN_STALE",
+      message: "This storyboard is based on an earlier idea.",
+    });
   return {
     projectId,
     conversationId,
@@ -174,19 +195,10 @@ function draftView(draft: Draft, conversationId: string) {
     notes,
     voicePreset,
     contentHash,
-    editablePlan: null,
-    sourceStoryboardId: null,
-    planStale: false,
-    validation: {
-      valid: false,
-      issues: [
-        {
-          path: "editablePlan",
-          code: "STORYBOARD_REQUIRED",
-          message: "A storyboard is required.",
-        },
-      ],
-    },
+    editablePlan: draft.editablePlan,
+    sourceStoryboardId: draft.sourceStoryboardId ?? null,
+    planStale: draft.planStale,
+    validation: { valid: issues.length === 0, issues },
     updatedAt: updatedAt.toISOString(),
   };
 }
@@ -213,23 +225,9 @@ export function saveIdeaDraft(
   return db.client.withSession((session) =>
     session.withTransaction(
       async () => {
-        const { draft, project, scope } = await loadDraft(
-          db,
-          owner,
-          id,
-          session,
-        );
-        if (draft.revision !== expected || expected === 2_147_483_647) {
-          throw new HttpError(
-            409,
-            "REVISION_CONFLICT",
-            "The idea changed in another tab. Review the latest version.",
-            {
-              currentRevision: draft.revision,
-              reloadUrl: `/api/projects/${id}/draft`,
-            },
-          );
-        }
+        const loaded = await loadDraft(db, owner, id, session);
+        const { draft, project } = loaded;
+        verifyDraftRevision(draft, expected);
         const voicePreset = changes.voicePreset ?? draft.voicePreset;
         if (
           voicePreset !== draft.voicePreset &&
@@ -241,47 +239,221 @@ export function saveIdeaDraft(
             "That voice is unavailable.",
           );
         }
+        if (changes.editablePlan && !draft.sourceStoryboardId)
+          throw new HttpError(
+            422,
+            "STORYBOARD_REQUIRED",
+            "Apply a generated storyboard before editing.",
+          );
+        if (
+          changes.editablePlan &&
+          changes.editablePlan.voicePreset !== voicePreset
+        )
+          throw new HttpError(
+            422,
+            "VOICE_UNAVAILABLE",
+            "The storyboard voice must match the saved idea.",
+          );
         const content = {
           audience: changes.audience ?? draft.audience,
-          editablePlan: null,
+          editablePlan:
+            changes.editablePlan === undefined
+              ? draft.editablePlan
+              : changes.editablePlan,
           notes: changes.notes ?? draft.notes,
           topic: changes.topic ?? draft.topic,
           voicePreset,
         };
-        const revision = expected + 1;
-        const update = {
-          ...content,
-          revision,
-          updatedAt: new Date(),
-          contentHash: hash(JSON.stringify(content)),
-        };
-        const parent = await db.collection<Project>("projects").updateOne(
-          {
-            ...scope,
-            draftRevision: expected,
-            contentRevision: project.contentRevision,
-          },
-          {
-            $set: { draftRevision: revision, updatedAt: update.updatedAt },
-            $inc: { contentRevision: Long.ONE },
-          },
-          { session },
+        const ideaChanged =
+          content.audience !== draft.audience ||
+          content.notes !== draft.notes ||
+          content.topic !== draft.topic ||
+          content.voicePreset !== draft.voicePreset;
+        const updated = await commitDraft(
+          db,
+          session,
+          loaded,
+          content,
+          content.editablePlan ? (draft.sourceStoryboardId ?? null) : null,
+          Boolean(content.editablePlan && (draft.planStale || ideaChanged)),
         );
-        const child = await db.collection<Draft>("drafts").updateOne(
-          {
-            _id: draft._id,
-            ownerId: owner,
-            projectId: id,
-            revision: expected,
-          },
-          { $set: update },
-          { session },
-        );
-        if (parent.matchedCount !== 1 || child.matchedCount !== 1)
-          throw new Error("Draft save lost its revision guard.");
-        return draftView({ ...draft, ...update }, project.conversationId);
+        return draftView(updated, project.conversationId);
       },
       { readConcern: { level: "snapshot" } },
+    ),
+  );
+}
+
+function verifyDraftRevision(draft: Draft, expected: number) {
+  if (draft.revision !== expected || expected === 2_147_483_647)
+    throw new HttpError(
+      409,
+      "REVISION_CONFLICT",
+      "The idea changed in another tab. Review the latest version.",
+      {
+        currentRevision: draft.revision,
+        reloadUrl: `/api/projects/${draft.projectId}/draft`,
+      },
+    );
+}
+
+async function commitDraft(
+  db: Db,
+  session: ClientSession,
+  { draft, project, scope }: Awaited<ReturnType<typeof loadDraft>>,
+  content: Pick<
+    Draft,
+    "audience" | "editablePlan" | "notes" | "topic" | "voicePreset"
+  >,
+  sourceStoryboardId: string | null,
+  planStale: boolean,
+) {
+  const revision = draft.revision + 1;
+  const updatedAt = new Date();
+  const update = {
+    ...content,
+    sourceStoryboardId,
+    planStale,
+    revision,
+    updatedAt,
+    contentHash: hash(JSON.stringify(content)),
+  };
+  const parent = await db.collection<Project>("projects").updateOne(
+    {
+      ...scope,
+      draftRevision: draft.revision,
+      contentRevision: project.contentRevision,
+    },
+    {
+      $set: {
+        draftRevision: revision,
+        updatedAt,
+        ...(sourceStoryboardId && { currentStoryboardId: sourceStoryboardId }),
+      },
+      ...(!sourceStoryboardId && { $unset: { currentStoryboardId: "" } }),
+      $inc: { contentRevision: Long.ONE },
+    },
+    { session },
+  );
+  const child = await db.collection<Draft>("drafts").updateOne(
+    {
+      _id: draft._id,
+      ownerId: draft.ownerId,
+      projectId: draft.projectId,
+      revision: draft.revision,
+    },
+    { $set: update },
+    { session },
+  );
+  if (parent.matchedCount !== 1 || child.matchedCount !== 1)
+    throw new Error("Draft save lost its revision guard.");
+  return { ...draft, ...update };
+}
+
+type ApplyReceipt = RecordBase & {
+  projectId: string;
+  keyHash: string;
+  requestHash: string;
+  snapshot: Draft;
+  conversationId: string;
+};
+
+export function applyStoryboardDraft(
+  db: Db,
+  ownerId: string,
+  projectId: string,
+  key: string,
+  input: {
+    expectedDraftRevision: number;
+    storyboardId: string;
+    expectedContentHash: string;
+  },
+) {
+  const scope = { ownerId, projectId };
+  const keyHash = hash(key);
+  const requestHash = hash(
+    JSON.stringify([
+      input.expectedDraftRevision,
+      input.storyboardId,
+      input.expectedContentHash,
+    ]),
+  );
+  const commands = db.collection<ApplyReceipt>("storyboardApplyCommands");
+  return db.client.withSession((session) =>
+    session.withTransaction(
+      async () => {
+        const loaded = await loadDraft(db, ownerId, projectId, session);
+        const { draft, project } = loaded;
+        const prior = await commands.findOne(
+          { ...scope, keyHash },
+          { session },
+        );
+        if (prior) {
+          if (prior.requestHash !== requestHash)
+            throw new HttpError(
+              409,
+              "IDEMPOTENCY_KEY_REUSED",
+              "Use the original request with this command key.",
+            );
+          return {
+            data: draftView(prior.snapshot, prior.conversationId),
+            replayed: true,
+          };
+        }
+        verifyDraftRevision(draft, input.expectedDraftRevision);
+        const candidate = await db
+          .collection<{
+            _id: string;
+            content: Plan;
+            contentHash: string;
+            sourceDraftRevision: number;
+          }>("storyboards")
+          .findOne({ ...scope, _id: input.storyboardId }, { session });
+        if (!candidate)
+          throw new HttpError(404, "NOT_FOUND", "Storyboard not found.");
+        if (candidate.contentHash !== input.expectedContentHash)
+          throw new HttpError(
+            409,
+            "HASH_MISMATCH",
+            "Review the current storyboard before applying it.",
+          );
+        if (candidate.content.voicePreset !== draft.voicePreset)
+          throw new HttpError(
+            422,
+            "VOICE_UNAVAILABLE",
+            "The storyboard voice must match the saved idea.",
+          );
+        const snapshot = await commitDraft(
+          db,
+          session,
+          loaded,
+          {
+            audience: draft.audience,
+            editablePlan: candidate.content,
+            notes: draft.notes,
+            topic: draft.topic,
+            voicePreset: draft.voicePreset,
+          },
+          candidate._id,
+          candidate.sourceDraftRevision !== draft.revision,
+        );
+        await commands.insertOne(
+          {
+            ...base("cmd", ownerId, new Date()),
+            ...scope,
+            keyHash,
+            requestHash,
+            snapshot,
+            conversationId: project.conversationId,
+          },
+          { session },
+        );
+        return {
+          data: draftView(snapshot, project.conversationId),
+          replayed: false,
+        };
+      },
+      { readConcern: { level: "snapshot" }, writeConcern: { w: "majority" } },
     ),
   );
 }
@@ -542,6 +714,9 @@ export function deleteProject(
         !conversation.nextSequence.equals(Long.ONE) ||
         (await db
           .collection("ideaSuggestions")
+          .findOne(children, { session, projection: { _id: 1 } })) ||
+        (await db
+          .collection("storyboardRequests")
           .findOne(children, { session, projection: { _id: 1 } })) ||
         (await db
           .collection("messages")

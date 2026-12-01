@@ -2,12 +2,86 @@ import assert from "node:assert/strict";
 import { setTimeout } from "node:timers/promises";
 
 const fetchUpstream = globalThis.fetch;
+const narration = [
+  "Hold two bar magnets near each other and notice whether they pull together or push apart. The first magnet has two poles, and the second does too. When the north pole of one magnet faces the south pole of the other, the magnets attract. Turn one magnet around and feel the push.",
+  "You can test the pattern with a compass. Its needle is a small magnet that turns in a magnetic field. Bring a bar magnet nearby and the needle changes direction. Move the magnet farther away to see the effect weaken. The compass lets you compare the field at several positions without touching the magnet.",
+  "Here is the rule you can take away. Opposite poles attract and like poles repel. Direction matters as much as distance. Try rotating one magnet slowly before repeating the test with the poles farther apart. Predict what you will feel, then compare your prediction with what actually happens in each position.",
+];
+
+async function storyboard(body, { savedIdea, repair }) {
+  assert.equal(
+    body.generationConfig.responseJsonSchema.properties.scenes.items.properties
+      .visual.properties.dataJson.type,
+    "string",
+  );
+  console.info(
+    repair ? "Storyboard fixture repair" : "Storyboard fixture initial",
+  );
+  await setTimeout(700);
+  if (savedIdea.topic === "Storyboard provider limit")
+    return new Response("", { status: 429 });
+  if (savedIdea.topic === "Storyboard transport ambiguity")
+    throw new TypeError("fixture transport failure");
+  const valid = repair && savedIdea.topic !== "Invalid storyboard";
+  if (repair)
+    assert.ok(repair.issues.some(({ code }) => code === "CUE_NOT_FOUND"));
+  const plan = {
+    schemaVersion: 2,
+    title: "How magnets interact",
+    audience: savedIdea.audience,
+    learningObjective: "Predict whether two bar magnets attract or repel.",
+    language: "en",
+    voicePreset: "daniel-test",
+    sources: [],
+    scenes: narration.map((text, index) => ({
+      id: `scene-${index + 1}`,
+      title: ["Magnetic poles", "Try a compass", "Predict the result"][index],
+      kicker: "",
+      narration: text,
+      pronunciation: [],
+      visual: {
+        component: index ? "takeaway" : "title",
+        version: 1,
+        dataJson: '{"labels":["Magnetic poles"]}',
+      },
+      events: index
+        ? []
+        : [
+            {
+              id: "reveal",
+              targetId: "label-1",
+              action: "reveal",
+              cue: {
+                phrase: valid
+                  ? "Hold two bar magnets"
+                  : "Phrase absent from narration",
+                occurrence: 1,
+                offsetMs: 0,
+              },
+              durationMs: 500,
+            },
+          ],
+      sourceIds: [],
+    })),
+  };
+  return Response.json({
+    candidates: [
+      {
+        finishReason: "STOP",
+        content: { parts: [{ text: JSON.stringify(plan) }] },
+      },
+    ],
+  });
+}
+
 globalThis.fetch = async (input, options) => {
   const url = new URL(input instanceof Request ? input.url : input);
   if (url.hostname === "generativelanguage.googleapis.com") {
     const body = JSON.parse(options.body);
-    const { currentRequest } = JSON.parse(body.contents[0].parts[0].text);
+    const payload = JSON.parse(body.contents[0].parts[0].text);
     assert.equal(options.headers["x-goog-api-key"], "fixture-gemini");
+    if (payload.savedIdea) return storyboard(body, payload);
+    const { currentRequest } = payload;
     assert.match(
       body.systemInstruction.parts[0].text,
       /Follow the current request/,

@@ -3,7 +3,9 @@ import { randomBytes } from "node:crypto";
 import type { z } from "zod";
 import { getWebAuth, readAdmittedSession } from "@/src/auth/runtime";
 import { HttpError, readJson, verifyOrigin } from "@/src/http";
+import { ensureStoryboardEditorSchema } from "@/src/storyboards/editor-migration";
 import {
+  applyStoryboardInput,
   commandKey,
   createInput,
   deleteInput,
@@ -18,6 +20,7 @@ import {
   ensureIdeaSuggestionSchema,
   ensureProjectSchema,
 } from "./migration";
+import { PlanningRateLimitError } from "./planning-limit";
 import {
   brainstorm,
   geminiConfig,
@@ -28,10 +31,10 @@ import {
   acceptIdeaSuggestions,
   finishIdeaSuggestions,
   latestIdeaSuggestions,
-  PlanningRateLimitError,
   suggestionView,
 } from "./suggestions";
 import {
+  applyStoryboardDraft,
   createProject,
   deleteProject,
   getIdeaDraft,
@@ -49,7 +52,10 @@ type Context = Awaited<ReturnType<typeof getWebAuth>> & {
 };
 type ProjectRoute = { params: Promise<{ id: string }> };
 
-function validate<T extends z.ZodType>(schema: T, value: unknown): z.output<T> {
+export function validate<T extends z.ZodType>(
+  schema: T,
+  value: unknown,
+): z.output<T> {
   const result = schema.safeParse(value);
   if (!result.success)
     throw new HttpError(
@@ -60,7 +66,7 @@ function validate<T extends z.ZodType>(schema: T, value: unknown): z.output<T> {
   return result.data;
 }
 
-async function projectResponse(
+export async function projectResponse(
   request: Request,
   handle: (ctx: Context) => Promise<Response>,
 ) {
@@ -125,7 +131,7 @@ async function projectResponse(
   }
 }
 
-function emptyQuery(request: Request) {
+export function emptyQuery(request: Request) {
   if (new URL(request.url).searchParams.size)
     throw new HttpError(
       400,
@@ -134,7 +140,7 @@ function emptyQuery(request: Request) {
     );
 }
 
-async function routeId(route: ProjectRoute) {
+export async function routeId(route: ProjectRoute) {
   const id = projectId.safeParse((await route.params).id);
   if (!id.success) throw new HttpError(404, "NOT_FOUND", "Project not found.");
   return id.data;
@@ -152,13 +158,32 @@ export function readDraft(request: Request, route: ProjectRoute) {
 export function patchDraft(request: Request, route: ProjectRoute) {
   return projectResponse(request, async ({ db, owner, headers, requestId }) => {
     emptyQuery(request);
-    await ensureIdeaDraftSchema(db);
+    await ensureStoryboardEditorSchema(db);
     const id = await routeId(route);
     const { expectedRevision, changes } = validate(
       draftInput,
       await readJson(request),
     );
     const data = await saveIdeaDraft(db, owner, id, expectedRevision, changes);
+    return Response.json({ data, meta: { requestId } }, { headers });
+  });
+}
+
+export function applyDraft(request: Request, route: ProjectRoute) {
+  return projectResponse(request, async ({ db, owner, headers, requestId }) => {
+    emptyQuery(request);
+    await ensureStoryboardEditorSchema(db);
+    const id = await routeId(route);
+    const key = validate(commandKey, request.headers.get("Idempotency-Key"));
+    const input = validate(applyStoryboardInput, await readJson(request));
+    const { data, replayed } = await applyStoryboardDraft(
+      db,
+      owner,
+      id,
+      key,
+      input,
+    );
+    if (replayed) headers.set("Idempotency-Replayed", "true");
     return Response.json({ data, meta: { requestId } }, { headers });
   });
 }

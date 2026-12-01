@@ -202,7 +202,10 @@ export function IdeaSuggestions({
   }
 
   return (
-    <section className="idea-panel" aria-labelledby="brainstorm-heading">
+    <section
+      className="idea-panel studio-card"
+      aria-labelledby="brainstorm-heading"
+    >
       <h2 id="brainstorm-heading">Brainstorm ideas</h2>
       <form className="session-form idea-fields" onSubmit={submit}>
         <label>

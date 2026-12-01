@@ -1,6 +1,7 @@
-import { type ClientSession, type Db, Long, MongoServerError } from "mongodb";
-import { incrementRateBucket } from "../db/rate-limits.ts";
+import { type ClientSession, type Db, Long } from "mongodb";
 import { HttpError } from "../http.ts";
+import { expireStoryboards } from "../storyboards/receipts.ts";
+import { reservePlanningAttempt, withPlanningRetry } from "./planning-limit.ts";
 import { base, hash, loadDraft } from "./repository.ts";
 
 export type IdeaSuggestion = { topic: string; angle: string };
@@ -30,46 +31,6 @@ const unknown: Outcome = {
   suggestions: [],
   errorCode: "PROVIDER_OUTCOME_UNKNOWN",
 };
-const planningAction = "planning";
-const planningWindowMs = 60_000;
-const planningLimit = 10;
-
-export class PlanningRateLimitError extends HttpError {
-  constructor(readonly retryAfter: number) {
-    super(
-      429,
-      "RATE_LIMITED",
-      "Too many idea requests. Try again in a minute.",
-    );
-  }
-}
-
-async function reservePlanningAttempt(
-  db: Db,
-  owner: string,
-  session: ClientSession,
-) {
-  const now = new Date();
-  const start = Math.floor(now.getTime() / planningWindowMs) * planningWindowMs;
-  const expiry = start + planningWindowMs;
-  const subjectHash = hash(JSON.stringify([planningAction, owner]));
-  const count = await incrementRateBucket(
-    db,
-    {
-      _id: `rate_${hash(`${subjectHash}:${start}`).slice(0, 32)}`,
-      subjectHash,
-      action: planningAction,
-      windowStart: new Date(start),
-      expiresAt: new Date(expiry),
-    },
-    now,
-    session,
-  );
-  if (count > planningLimit)
-    throw new PlanningRateLimitError(
-      Math.max(1, Math.ceil((expiry - Date.now()) / 1_000)),
-    );
-}
 
 export function suggestionView(receipt: Receipt) {
   return {
@@ -104,7 +65,14 @@ async function expire(
 export function latestIdeaSuggestions(db: Db, owner: string, id: string) {
   return db.client.withSession((session) =>
     session.withTransaction(async () => {
-      await loadDraft(db, owner, id, session);
+      const { project } = await loadDraft(db, owner, id, session);
+      if (project.activeJobId)
+        await expireStoryboards(
+          db,
+          { ownerId: owner, projectId: id },
+          project.activeJobId,
+          session,
+        );
       const receipt = await receipts(db).findOne(
         { ownerId: owner, projectId: id },
         { sort: { sequence: -1 }, session },
@@ -172,7 +140,10 @@ export function acceptIdeaSuggestions(
             "PROJECT_BUSY",
             "An idea request is already running.",
           );
-        if (project.activeJobId)
+        const expired =
+          project.activeJobId &&
+          (await expireStoryboards(db, scope, project.activeJobId, session));
+        if (project.activeJobId && !expired)
           throw new HttpError(
             409,
             "PROJECT_BUSY",
@@ -186,13 +157,16 @@ export function acceptIdeaSuggestions(
           );
 
         await reservePlanningAttempt(db, owner, session);
+        const contentRevision = expired
+          ? project.contentRevision.add(Long.ONE)
+          : project.contentRevision;
         // Serialize admission with edits, deletion, and concurrent provider requests.
         const updated = await db
           .collection<typeof project>("projects")
           .updateOne(
             {
               ...liveProject,
-              contentRevision: project.contentRevision,
+              contentRevision,
             },
             { $inc: { contentRevision: Long.ONE } },
             { session },
@@ -206,7 +180,7 @@ export function acceptIdeaSuggestions(
         const receipt: Receipt = {
           ...base("igs", owner, now),
           ...scope,
-          sequence: project.contentRevision.add(Long.ONE),
+          sequence: contentRevision.add(Long.ONE),
           keyHash,
           requestHash,
           sourceDraftRevision: draft.revision,
@@ -227,18 +201,7 @@ export function acceptIdeaSuggestions(
         };
       }),
     );
-  return accept().catch((error: unknown) => {
-    // Two projects can create the same user's bucket in concurrent transactions.
-    if (error instanceof MongoServerError && error.code === 11000) {
-      const id = error.keyValue?._id;
-      if (
-        error.keyValue?.action === planningAction ||
-        (typeof id === "string" && id.startsWith("rate_"))
-      )
-        return accept();
-    }
-    throw error;
-  });
+  return withPlanningRetry(accept);
 }
 
 export async function finishIdeaSuggestions(

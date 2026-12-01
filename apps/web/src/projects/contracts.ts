@@ -1,6 +1,7 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { z } from "zod";
 import { HttpError } from "../http.ts";
+import { editablePlanSchema } from "../storyboards/contracts.ts";
 
 const title = z
   .string()
@@ -33,8 +34,21 @@ export const draftInput = z.strictObject({
       audience: draftText(200).optional(),
       notes: draftText(20_000).optional(),
       voicePreset: z.string().min(1).max(64).optional(),
+      editablePlan: editablePlanSchema
+        .refine(
+          ({ scenes }) =>
+            new Set(scenes.map(({ id }) => id)).size === scenes.length,
+          { path: ["scenes"], message: "Scene IDs must be unique." },
+        )
+        .nullable()
+        .optional(),
     })
     .refine((changes) => Object.keys(changes).length > 0),
+});
+export const applyStoryboardInput = z.strictObject({
+  expectedDraftRevision: revision,
+  storyboardId: z.string().regex(/^stb_[0-9a-f]{32}$/),
+  expectedContentHash: z.string().regex(/^[0-9a-f]{64}$/),
 });
 export const suggestionInput = z.strictObject({
   expectedDraftRevision: revision,
