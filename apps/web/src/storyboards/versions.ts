@@ -63,7 +63,7 @@ async function getCandidate(
   return row;
 }
 
-function checkCandidate(draft: Loaded["draft"], row: Candidate) {
+export function checkCandidate(draft: Loaded["draft"], row: Candidate) {
   const exactCopy =
     !draft.planStale &&
     draft.sourceStoryboardId === row._id &&
@@ -162,11 +162,12 @@ export function changedScenes(before: Plan, after: Plan) {
     .map(({ id }) => id);
 }
 
-async function fenceIdleProject(
+export async function fenceIdleProject(
   db: Db,
   loaded: Loaded,
   scope: Scope,
   session: ClientSession,
+  activeJobId?: string,
 ) {
   const { project, scope: live } = loaded;
   const expired =
@@ -193,7 +194,10 @@ async function fenceIdleProject(
         ? project.contentRevision.add(Long.ONE)
         : project.contentRevision,
     },
-    { $inc: { contentRevision: Long.ONE } },
+    {
+      $inc: { contentRevision: Long.ONE },
+      ...(activeJobId && { $set: { activeJobId } }),
+    },
     { session },
   );
   if (!result.matchedCount)

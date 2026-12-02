@@ -48,6 +48,10 @@ export default async function StoryboardEditorPage({
             <nav aria-label="Project workflow" className="project-steps">
               <a href={idea}>Idea</a>
               <span aria-current="step">Storyboard</span>
+              {(project.latestReadyVideoId ||
+                process.env.VIDEO_RENDER_MODE === "local") && (
+                <a href={`/projects/${id.data}/video`}>Video</a>
+              )}
               <a href={`/projects/${id.data}/media`}>Media</a>
             </nav>
           </div>

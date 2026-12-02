@@ -37,13 +37,15 @@ type ProduceInput = MediaScope & {
   contentType: MediaMime;
   producerFingerprint: string;
 };
-
-export async function storeMediaAsset(
-  db: Db,
-  store: MediaStore,
-  input: ProduceInput,
-  payload: Uint8Array,
+export function mediaObjectKey(
+  scope: MediaScope,
+  assetId: string,
+  contentType: MediaMime,
 ) {
+  return `owners/${hash(scope.ownerId)}/projects/${scope.projectId}/assets/${assetId}.${mediaExtension(contentType)}`;
+}
+
+export function describeMediaAsset(input: ProduceInput, payload: Uint8Array) {
   if (
     !assetIdPattern.test(input.assetId) ||
     !projectId.safeParse(input.projectId).success ||
@@ -57,8 +59,7 @@ export async function storeMediaAsset(
       "INVALID_ASSET",
       "The producer asset metadata or size is invalid.",
     );
-  const body = Buffer.from(payload);
-  const sha256 = createHash("sha256").update(body).digest("hex");
+  const sha256 = createHash("sha256").update(payload).digest("hex");
   const {
     ownerId,
     projectId: project,
@@ -68,21 +69,66 @@ export async function storeMediaAsset(
     assetId,
   } = input;
   const scope = { ownerId, projectId: project };
-  const objectKey = `owners/${hash(ownerId)}/projects/${project}/assets/${assetId}.${mediaExtension(contentType)}`;
+  const objectKey = mediaObjectKey(scope, assetId, contentType);
   const now = new Date();
-  const expected: Asset = {
+  return {
     ...base("ast", ownerId, now),
     ...scope,
     _id: assetId,
     kind,
     contentType,
     producerFingerprint,
-    bytes: body.byteLength,
+    bytes: payload.byteLength,
     sha256,
     objectKey,
     state: "staging",
     readyAt: null,
-  };
+  } satisfies Asset;
+}
+
+export async function readVerifiedMedia(
+  store: MediaStore,
+  expected: Pick<Asset, "objectKey" | "contentType" | "bytes" | "sha256">,
+  collect?: (chunk: Uint8Array) => void,
+) {
+  const stored = await store.read(expected.objectKey);
+  if (!stored) throw new Error("Missing private object.");
+  const digest = createHash("sha256");
+  let bytes = 0;
+  for await (const chunk of stored.body) {
+    bytes += chunk.byteLength;
+    if (
+      bytes > expected.bytes ||
+      stored.contentType !== expected.contentType ||
+      stored.bytes !== expected.bytes ||
+      stored.sha256 !== expected.sha256
+    )
+      throw new Error("Private object metadata differs.");
+    digest.update(chunk);
+    collect?.(chunk);
+  }
+  if (bytes !== expected.bytes || digest.digest("hex") !== expected.sha256)
+    throw new Error("Private object bytes differ.");
+}
+
+export async function storeMediaAsset(
+  db: Db,
+  store: MediaStore,
+  input: ProduceInput,
+  payload: Uint8Array,
+) {
+  const body = Buffer.from(payload);
+  const expected = describeMediaAsset(input, body);
+  const {
+    assetId,
+    ownerId,
+    projectId: project,
+    kind,
+    contentType,
+    producerFingerprint,
+  } = input;
+  const scope = { ownerId, projectId: project };
+  const { sha256, objectKey } = expected;
   const asset = await mediaTransaction(db, async (session) => {
     await fenceMediaProject(db, scope, session);
     const existing = await assets(db).findOne({ _id: assetId }, { session });
@@ -110,23 +156,7 @@ export async function storeMediaAsset(
   });
   try {
     if (asset.state === "staging") await store.putIfAbsent(asset, body);
-    const stored = await store.read(objectKey);
-    if (!stored) throw new Error("Missing object.");
-    const digest = createHash("sha256");
-    let bytes = 0;
-    for await (const chunk of stored.body) {
-      bytes += chunk.byteLength;
-      if (
-        bytes > asset.bytes ||
-        stored.contentType !== contentType ||
-        stored.bytes !== asset.bytes ||
-        stored.sha256 !== sha256
-      )
-        throw new Error("Stored metadata differs.");
-      digest.update(chunk);
-    }
-    if (bytes !== asset.bytes || digest.digest("hex") !== sha256)
-      throw new Error("Stored bytes differ.");
+    await readVerifiedMedia(store, asset);
   } catch {
     throw new HttpError(
       503,

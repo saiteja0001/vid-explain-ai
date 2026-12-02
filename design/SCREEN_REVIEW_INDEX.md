@@ -22,5 +22,7 @@ The live routes use the project’s warm cream, deep ink, and teal palette, DM S
 | 06 Storyboard Planning | Progress, recovery, and history in the Idea Studio |
 | 07 Storyboard Editor | Candidate review at `/storyboards/{id}` and the working copy at `/projects/{id}/storyboard` |
 | 08 Scene Comparison | **Compare with previous version** on saved and revised storyboard candidates |
+| 09 Generation Timeline | Stage progress and cancellation on the approved storyboard review |
+| 10 Preview & Review | `/projects/{id}/video` with playback, version selection, approval, and export |
 
 See [Project Status](../PROJECT_STATUS.md) for the remaining feature screens.

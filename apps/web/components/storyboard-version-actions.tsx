@@ -1,5 +1,6 @@
 "use client";
 
+import { useRouter } from "next/navigation";
 import { type FormEvent, useEffect, useState } from "react";
 import type { Plan } from "@/src/storyboards/contracts";
 import { jsonCommand, projectApi, ProjectRequestError } from "./project-api";
@@ -36,6 +37,12 @@ const rejectedCommand = new Set([
   "STORYBOARD_REQUIRED",
   "PLAN_STALE",
   "VOICE_UNAVAILABLE",
+  "APPROVAL_REQUIRED",
+  "INPUT_TOO_LARGE",
+  "REPEAT_ACK_REQUIRED",
+  "SPEECH_ACK_REQUIRED",
+  "JOB_NOT_CANCELLABLE",
+  "IDEMPOTENCY_CONFLICT",
 ]);
 const preAdmissionRejection = new Set([
   "PROJECT_BUSY",
@@ -47,13 +54,17 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-function useVersionCommand<T extends object, Result>(
+export function versionCommandStorageKey(owner: Owner, endpoint: string) {
+  return `videxplain:version-command:v1:${owner.ownerId}:${owner.projectId}:${endpoint}`;
+}
+
+export function useVersionCommand<T extends object, Result>(
   owner: Owner,
   endpoint: string,
   validate: (data: unknown, body: T) => data is Result,
+  url = `/api/projects/${owner.projectId}/${endpoint}`,
 ) {
-  const url = `/api/projects/${owner.projectId}/${endpoint}`;
-  const storageKey = `videxplain:version-command:v1:${owner.ownerId}:${owner.projectId}:${endpoint}`;
+  const storageKey = versionCommandStorageKey(owner, endpoint);
   const [command, setCommand] = useState<Request<T> | null>(null);
   const [ready, setReady] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -417,6 +428,7 @@ export function StoryboardApproval({
   enabled: boolean;
   approved: boolean;
 }) {
+  const router = useRouter();
   const command = useVersionCommand<ApprovalInput, { subjectId: string }>(
     owner,
     "storyboard-approvals",
@@ -439,8 +451,10 @@ export function StoryboardApproval({
   async function approve() {
     if (!command.command && (!enabled || !contextMatches)) return;
     const response = await command.run(confirming ?? undefined);
-    if (response?.subjectId === input.storyboardId) setConfirmed(true);
-    else if (response && /^stb_[0-9a-f]{32}$/.test(response.subjectId)) {
+    if (response?.subjectId === input.storyboardId) {
+      setConfirmed(true);
+      router.refresh();
+    } else if (response && /^stb_[0-9a-f]{32}$/.test(response.subjectId)) {
       setRecoveredSubject(response.subjectId);
       setConfirming(null);
     }

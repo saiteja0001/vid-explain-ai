@@ -703,7 +703,7 @@ Grant issuance and revocation are transactions scoped to the owner and live proj
 
 ## F13 implemented persistence — migration 012
 
-`src/jobs/setup.ts` defines strict collections and checksum/index readiness for `012-generation-jobs` after private-storage migration 011:
+`012-generation-jobs` adds three strict collections after private-storage migration 011. Runtime readiness checks their migration checksum, validators, and indexes. [Migration definition](apps/web/src/jobs/migration.ts)
 
 - `generationJobs`: owner/project/approved storyboard references; immutable inputSnapshot (validated PlanV2, notes, voice preset, content/story hashes, canonicalization version) and its canonical SHA-256; state/stage, revision, attempt, fencing counter, leaseUntil, deadlineAt, errorCode and timestamps. Indexes: owner/project/createdAt/_id listing, state/deadline reconciliation and state/lease recovery. No provider model or render configuration is invented; F14 must resolve/freeze those before actual generation.
 - `generationCommands`: owner/project/route/keyHash unique command scope, requestHash, jobId, original response and creation time. Receipts are permanent; key reuse checks original body, and replay does not dispatch again.
@@ -713,11 +713,11 @@ Admission transaction validates saved/approved inputs, writes the parent's activ
 
 The current stage is pure validation, so lease takeover is safe. No externally charged stage, output promotion, videos collection, jobStages/stageAttempts, provider recovery or generic retry is implemented. Those require the F14 integration boundary rather than reusing preflight takeover semantics. Snapshot field bounds/semantics are enforced by the production admission validator; MongoDB additionally enforces the strict top-level record. Reconciliation batches are bounded (50 active jobs, 20 outbox records per pass).
 
-### F14 implemented local execution amendment (October 7, 2026)
+### F14 implemented local execution amendment (December 2, 2026)
 
-Migration `013-render-execution` upgrades only the exact migration-012 job validator to include succeeded and speech/rendering/uploading/complete. Migration 012 replay recognizes this reviewed successor; its checksum is unchanged. New job inputSnapshot includes fixed voice/model/output/renderer configuration and its canonical inputHash covers those values.
+Migration `013-render-execution` upgrades the exact migration-012 job validator to include succeeding jobs and render stage progress. Migration 012 replay recognizes the successor and keeps its checksum. Render jobs include frozen voice, model, output, and renderer configuration in their input hash. [Generation migrations](apps/web/src/jobs/migration.ts)
 
-- `renderScheduler`: one global document, BSON Long revision; claim transactions touch it to serialize capacity decisions. At most two nonexpired leases globally and one per owner across projects; existing `_id` index is sufficient.
+- `renderScheduler`: one global document, BSON Long revision; claim transactions touch it to serialize capacity decisions. At most two nonexpired leases globally and one per owner across projects; existing `_id` index is sufficient. Cancelling a running render retains its capacity until the worker stops and acknowledges cancellation or the lease expires.
 - `speechStages`: strict owner/project/job/scene/fingerprint/objectKey/state/result/createdAt/updatedAt record. `_id` is deterministic job+scene; unique `(jobId,sceneId)` and `(ownerId,projectId,_id)` indexes. States request_started/stored. Result contains expected R2 bytes and SHA-256, never audio bytes. No TTL or automatic retry.
 - `renderOutputs`: immutable owner/project/job/inputHash/videoAssetId/captionsAssetId/duration/createdAt record. Unique jobId and owner/project/createdAt/_id indexes. This associates generated asset pairs; it is not the planned approved video-version collection.
 
@@ -725,7 +725,7 @@ Before speech, insert request_started in a transaction guarded by the current jo
 
 ### F15 implemented schema amendment — migration 014
 
-`videos` stores immutable completed versions only: `_id:vid_32hex`, ownerId, projectId, unique jobId, storyboardId, storyApprovalId, title, frozen renderSpec (the F14 inputSnapshot), renderSpecHash (the canonical inputHash), outputHash, outputAssetId, captionsAssetId, duration (60–90), createdAt. Unique `video_job(jobId)` and ordered `video_project(ownerId,projectId,createdAt DESC,_id DESC)` indexes apply. Creation joins verified ready same-owner/project assets and a frozen job hash, within the existing fenced output/job/project completion transaction. Failed work remains represented by generationJobs; F15 does not duplicate building/failed lifecycle rows into videos.
+`videos` stores immutable completed versions with `vid_` IDs, frozen render specs, and the SHA-256 of the ordered MP4 and VTT digests. Creation joins verified ready same-owner/project assets and a frozen job hash within the fenced output, job, and project completion transaction. Unique `video_job(jobId)` and ordered `video_project(ownerId,projectId,createdAt DESC,_id DESC)` indexes apply. [Video migration](apps/web/src/videos/migration.ts)
 
 `videoApprovals` is a separate strict collection, preserving the already-applied story approval schema/checksum: ID, ownerId, projectId, kind=video, subjectId, subjectHash, outputHash, renderSpecHash, approvedBy, approvedAt. Unique `(ownerId,projectId,subjectId)` guarantees one explicit final approval per immutable version. Approved state is derived by joining this record, not by changing encoded content. No approval is inherited. Future publication must explicitly reference this final approval and matching hashes.
 

@@ -2,6 +2,7 @@ import { isDeepStrictEqual } from "node:util";
 import { headers } from "next/headers";
 import { notFound, redirect } from "next/navigation";
 import { ApplyStoryboard } from "@/components/apply-storyboard";
+import { GenerationPanel } from "@/components/generation-panel";
 import { ScenePreview } from "@/components/scene-preview";
 import { SiteShell } from "@/components/site-shell";
 import {
@@ -233,6 +234,22 @@ export default async function StoryboardPage({
                 expectedContentHash: storyboard.contentHash,
                 approve: true,
               }}
+            />
+            <GenerationPanel
+              owner={owner}
+              renderingEnabled={process.env.VIDEO_RENDER_MODE === "local"}
+              input={
+                current && storyboard.approvalId
+                  ? {
+                      storyboardId: storyboard.id,
+                      approvalId: storyboard.approvalId,
+                      expectedDraftRevision: draft.revision,
+                      expectedDraftHash: draft.contentHash,
+                      expectedContentHash: storyboard.contentHash,
+                      confirm: true,
+                    }
+                  : null
+              }
             />
           </div>
         </section>

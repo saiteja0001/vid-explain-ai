@@ -44,10 +44,14 @@ export default async function IdeaPage({
             <h1>{project.title}</h1>
             <nav className="project-steps" aria-label="Project workflow">
               <span aria-current="step">Idea</span>
-              <a href={`/projects/${id.data}/media`}>Media</a>
               {draft.editablePlan && (
                 <a href={`/projects/${id.data}/storyboard`}>Storyboard</a>
               )}
+              {(project.latestReadyVideoId ||
+                process.env.VIDEO_RENDER_MODE === "local") && (
+                <a href={`/projects/${id.data}/video`}>Video</a>
+              )}
+              <a href={`/projects/${id.data}/media`}>Media</a>
             </nav>
           </div>
           <IdeaEditor

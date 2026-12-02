@@ -17,6 +17,9 @@
     "auth:recovery": "node --env-file-if-exists=.env.local --env-file-if-exists=.env.migrations.local scripts/accounts.ts recovery",
     "auth:test": "node --test tests/auth.integration.test.ts",
     "storyboard:worker": "node --conditions=react-server --env-file-if-exists=.env.local scripts/storyboard-worker.ts",
+    "generation:worker": "node --conditions=react-server --env-file-if-exists=.env.local scripts/generation-worker.ts",
+    "render:worker": "node --conditions=react-server --env-file-if-exists=.env.local scripts/render-worker.ts",
+    "render:test": "node --conditions=react-server --test tests/render.integration.test.ts",
     "media:test": "node --conditions=react-server --test tests/media-storage.integration.test.ts"
   },
   "dependencies": {
@@ -25,11 +28,16 @@
     "@better-auth/mongo-adapter": "1.7.29",
     "@fontsource-variable/dm-sans": "5.3.0",
     "@fontsource-variable/jetbrains-mono": "5.3.0",
+    "@remotion/bundler": "4.0.548",
+    "@remotion/renderer": "4.0.548",
     "better-auth": "1.7.29",
+    "inngest": "4.27.0",
+    "mediabunny": "1.66.0",
     "mongodb": "7.9.1",
     "next": "16.4.6",
     "react": "19.3.1",
     "react-dom": "19.3.1",
+    "remotion": "4.0.548",
     "server-only": "0.0.1",
     "zod": "4.6.7"
   },

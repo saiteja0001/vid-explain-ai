@@ -1,12 +1,12 @@
 # videxplain ai project status
 
-Last updated December 1, 2026 (Asia/Kolkata).
+Last updated December 2, 2026 (Asia/Kolkata).
 
 This file tracks implementation and verification in videxplain ai. The feature IDs follow the reference project. [Reference status](https://github.com/akshaymarch7/namaste-video-ai/blob/dfe1883214f5e293658d7bf599bc6824df17931c/PROJECT_STATUS.md)
 
 ## Current checkpoint
 
-**F01–F12 are done locally. F13, generation jobs and orchestration, is next.** Atlas migrations through `011-private-storage` are applied and verified with the runtime account. The local production preview returned HTTP 200 from `/api/readiness`. Worker deployment and live provider and R2 verification remain pending.
+**F01–F15 are done locally. F16 video and caption revisions is next.** A local Remotion render produced a verified MP4 and VTT, and Chrome passed private playback, version review, approval recovery, and export. Atlas is verified through migration 012 with rendering disabled. Migrations 013–014, the media gateway deployment, live speech and R2 verification, and hosted execution remain pending.
 
 ## How this document is maintained
 
@@ -32,9 +32,9 @@ This file tracks implementation and verification in videxplain ai. The feature I
 | F10 | Storyboard and narration editor | Done | Verified applying candidates, narration and in-frame text autosave, schematic previews, and desktop and mobile layouts. [F10 verification](#f10-verification) |
 | F11 | Storyboard revisions and approval | Done locally | Verified the revision worker, conversation, comparison and restore, immutable manual versions, and exact-version approval and recovery. [F11 verification](#f11-verification) |
 | F12 | Private media storage and delivery | Done locally | Verified owner-scoped assets, immutable writes, revocable links, and private range delivery with R2 fixtures. [F12 verification](#f12-verification) |
-| F13 | Generation jobs and orchestration | Planned | Verify durable Inngest dispatch, deduplication, progress, cancellation, and the single active job guard. |
-| F14 | Hosted video rendering | Planned | Render an approved storyboard to a validated MP4, measure resource use, and preserve prior outputs. |
-| F15 | Video review and export | Planned | Play saved media, select a version, approve that version, and download it. |
+| F13 | Generation jobs and orchestration | Done locally | Verified Inngest cron and event delivery, same-key replay, progress, cancellation, and the shared project slot. [F13 verification](#f13-verification) |
+| F14 | Video rendering | Done locally | Verified approved input, measured narration timing, 1080×1920 export, and atomic promotion of MP4 and captions. Hosted execution is pending. [F14 verification](#f14-verification) |
+| F15 | Video review and export | Done locally | Verified private playback, version selection, exact approval and recovery, and MP4 and VTT download. [F15 verification](#f15-verification) |
 | F16 | Video and caption revisions | Planned | Rerender caption edits, route narration changes through the storyboard, and preserve earlier versions. |
 | F17 | Personal preferences | Planned | Persist timezone and default voice for future projects and verify existing project settings. |
 | F18 | Instagram account connection | Planned | Test the authorization callback, eligibility, reconnection, disconnection, and account isolation. |
@@ -266,6 +266,53 @@ The project media screen lists owner-scoped assets and issues ten-minute preview
 
 **Remaining work.** Configure the private Worker and verify delivery against live R2. [Media setup](README.md#private-project-media)
 
+## F13 implementation record
+
+An exact storyboard approval and matching saved draft are required to queue preparation. A MongoDB transaction freezes the input, reserves the project slot, and saves the job, request receipt, and outbox event. The review panel shows the latest job, recovers an unconfirmed request with its original key, and supports cancellation. [Job API](API_DESIGN.md#f13-implemented-job-control-checkpoint--december-1-2026) · [Review panel](apps/web/components/generation-panel.tsx)
+
+The signed Inngest endpoint handles job-ID events and runs scheduled dispatch and reconciliation. A local worker uses the same services. Both validate the frozen input and release the project slot on completion, cancellation, or expiry. F14 owns speech synthesis and rendering. [Job schema](apps/web/src/jobs/migration.ts) · [Generation worker](apps/web/src/jobs/worker.ts)
+
+### F13 verification
+
+| Check | Evidence | Result |
+| --- | --- | --- |
+| Build and dependency audit | `npm run check`, `npm run build`, and `npm audit --omit=dev` | Passed with Node.js 24.22.3. The production dependency audit reported zero vulnerabilities. |
+| Database upgrade | Disposable schema setup and replay, migration 012 on `videxplain_dev`, runtime `npm run db:check`, and production preview | Passed. `/api/readiness` returned HTTP 200. |
+| API and queue recovery | `npm run db:test`, `npm run media:test`, and `npm run auth:test` | Passed owner isolation, signature rejection, concurrent same-key replay, the shared project slot, outbox retry, duplicate delivery, expired-lease recovery, cancellation, and deadline expiry. |
+| Local worker and browser workflow | Production build and headless Chrome at 390 and 1440 pixels with disposable MongoDB | Passed confirmation, same-key recovery after reload, queued cancellation, and preflight completion. |
+| Inngest delivery | Inngest Dev Server 1.53.0, Next.js, disposable MongoDB, and headless Chrome | Passed registration, scheduled outbox dispatch, job-ID event execution, and preflight status in the browser. |
+
+**Remaining work.** Configure and verify hosted Inngest delivery. [Generation setup](README.md#generation-preparation)
+
+## F14 implementation record
+
+The Generation Timeline shows narration, rendering, and private file verification. A dedicated local worker freezes the voice and renderer configuration, journals each speech request, compiles source-aligned captions and motion cues, and renders a vertical H.264/AAC MP4. The worker publishes a video and its captions together only after verifying both private objects. [Render worker](apps/web/src/render/worker.ts) · [Narration timing](apps/web/src/render/timing.ts) · [Composition](apps/web/src/render/composition.tsx)
+
+### F14 verification
+
+| Check | Evidence | Result |
+| --- | --- | --- |
+| Render execution and export | `npm run render:test` with synthetic MP3, real Remotion and Chrome, disposable MongoDB, and in-memory storage | Passed. The local fixture took 228 seconds and produced a 63.1-second, 3.1 MB vertical MP4 at 1080×1920 with VTT captions. |
+| Speech and upload recovery | Injected an unconfirmed speech response and a caption upload failure | Passed. The job did not resend the unconfirmed speech request. Failed output left the previous ready asset pair and video intact. |
+| Speech-credit confirmation | Reran the worker and review integration with the verified fixture MP4 | Passed. Unconfirmed first and repeat render requests were rejected before enqueue. |
+| Schema compatibility | Migrations 012–014 in disposable MongoDB and `npm run db:check` against current Atlas | The migration-012 checksum stayed valid. The configured application passed runtime schema checks with render mode off. |
+
+**Remaining work.** Apply migrations 013–014 to Atlas before enabling live rendering. Verify live speech, R2, and hosted rendering capacity. [Rendering setup](README.md#local-video-rendering-and-review)
+
+## F15 implementation record
+
+The Preview & Review screen streams the private MP4 and lets creators browse versions, save a selection, confirm exact-version approval, and prepare MP4 and VTT downloads. Each render creates an immutable version in the same transaction as the job completion. Approval and selection use recoverable commands and preserve earlier versions. [Review screen](apps/web/components/video-review.tsx) · [Review API](apps/web/src/videos/http.ts)
+
+### F15 verification
+
+| Check | Evidence | Result |
+| --- | --- | --- |
+| Immutable versions and review commands | `npm run render:test` with disposable MongoDB | Passed owner isolation, hash checks, duplicate approval replay, pagination, selection revision checks, and retention of prior approvals. |
+| Private preview and export | Chrome at 390 and 1440 pixels, the rendered fixture MP4, and the loopback media gateway | Passed native playback, saved selection, approval recovery after a lost response and reload, and MP4/VTT attachments. |
+| Regression and build | `npm run check`, `npm run build`, `npm run db:test`, `npm run media:test`, `npm run auth:test`, and `npm audit --omit=dev` | Passed. The production dependency audit reported zero vulnerabilities. |
+
+**Remaining work.** Deploy the private media gateway and verify playback against live R2. [Gateway configuration](apps/media-gateway/wrangler.example.toml)
+
 ## Earlier evidence
 
 The imported specifications and implementation addenda provide design and historical context. This checkout contains the pipeline directory structure. Earlier narrated outputs, rendering recovery, and prototype checks are recorded separately. [Prototype status](PROTOTYPE_STATUS.md) · [Project documents](README.md#project-documents)
@@ -294,3 +341,6 @@ The desktop and mobile Stitch screens are the design reference for future UI sli
 | 2026-12-01 | F11b1–c2 | Added durable revisions, version history and comparison, restore, snapshots, and exact-version approval with recovery | [F11 verification](#f11-verification) |
 | 2026-12-01 | F12 | Added private asset storage, the project media inventory, expiring grants, and signed Worker delivery | [F12 verification](#f12-verification) |
 | 2026-12-01 | F11–F12 | Applied Atlas migrations 009–011 after the migration account received `collMod` on `storyboards` | [F12 verification](#f12-verification) |
+| 2026-12-01 | F13 | Added durable generation jobs, the review panel, and Inngest dispatch. Applied migration 012 to the development database | [F13 verification](#f13-verification) |
+| 2026-12-02 | F14 | Added local rendering, speech request journaling, verified MP4 and VTT promotion, and the Generation Timeline | [F14 verification](#f14-verification) |
+| 2026-12-02 | F15 | Added immutable video versions, Preview & Review, exact approvals, selection, and private export | [F15 verification](#f15-verification) |

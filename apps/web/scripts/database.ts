@@ -29,6 +29,16 @@ import {
   verifyStoryboardVersionSchemas,
 } from "../src/storyboards/version-migrations.ts";
 import { applyMediaSchema, verifyMediaSchema } from "../src/media/migration.ts";
+import {
+  applyGenerationSchema,
+  applyRenderSchema,
+  verifyGenerationSchema,
+  verifyRenderSchema,
+} from "../src/jobs/migration.ts";
+import {
+  applyVideoSchema,
+  verifyVideoSchema,
+} from "../src/videos/migration.ts";
 
 const command = process.argv[2];
 if (command !== "setup" && command !== "check") {
@@ -64,6 +74,17 @@ if (command !== "setup" && command !== "check") {
       console.log(
         `MongoDB private media migration ${await applyMediaSchema(db)}.`,
       );
+      console.log(
+        `MongoDB generation jobs migration ${await applyGenerationSchema(db)}.`,
+      );
+      if (process.env.VIDEO_RENDER_MODE === "local") {
+        console.log(
+          `MongoDB render execution migration ${await applyRenderSchema(db)}.`,
+        );
+        console.log(
+          `MongoDB video review migration ${await applyVideoSchema(db)}.`,
+        );
+      }
     } else {
       await verifyDatabaseFoundation(db, AbortSignal.timeout(10_000));
       await verifyProjectSchema(db, AbortSignal.timeout(10_000));
@@ -73,8 +94,13 @@ if (command !== "setup" && command !== "check") {
       await verifyStoryboardEditorSchema(db, AbortSignal.timeout(10_000));
       await verifyStoryboardVersionSchemas(db, AbortSignal.timeout(10_000));
       await verifyMediaSchema(db, AbortSignal.timeout(10_000));
+      await verifyGenerationSchema(db, AbortSignal.timeout(10_000));
+      if (process.env.VIDEO_RENDER_MODE === "local") {
+        await verifyRenderSchema(db, AbortSignal.timeout(10_000));
+        await verifyVideoSchema(db, AbortSignal.timeout(10_000));
+      }
       console.log(
-        "MongoDB foundation, project, draft, suggestion, storyboard, and media schemas are ready.",
+        "MongoDB foundation, project, draft, suggestion, storyboard, media, and generation schemas are ready.",
       );
     }
   } catch (error) {

@@ -676,6 +676,62 @@ h1 {
 .version-panel {
   margin-block: 0.75rem;
 }
+.generation-timeline {
+  display: grid;
+  gap: 0.4rem;
+  padding-inline-start: 1.25rem;
+}
+.generation-timeline [aria-current="step"] {
+  color: var(--teal, #14635e);
+  font-weight: 750;
+}
+.video-review-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr);
+  align-items: start;
+  gap: 1.25rem;
+}
+.video-review-stage {
+  display: grid;
+  place-items: center;
+  min-height: 16rem;
+  background: #173633;
+  border-radius: 1rem;
+  overflow: hidden;
+}
+.video-review-stage video {
+  display: block;
+  width: 100%;
+  max-height: min(70vh, 46rem);
+}
+.video-review-player .workspace-actions {
+  margin-block: 1rem;
+  flex-wrap: wrap;
+}
+.video-version-list {
+  display: grid;
+  gap: 0.55rem;
+  padding: 0;
+  list-style: none;
+}
+.video-version-list button {
+  display: grid;
+  width: 100%;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.video-version-list [aria-pressed="true"] {
+  background: #def4eb;
+}
+.video-version-time {
+  font-size: 0.8rem;
+  font-weight: 450;
+}
+@media (max-width: 720px) {
+  .video-review-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
 .version-panel summary {
   cursor: pointer;
   font-weight: 650;

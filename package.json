@@ -25,9 +25,18 @@
     "auth:recovery": "npm run auth:recovery --workspace @vid-explain/web --",
     "auth:test": "npm run auth:test --workspace @vid-explain/web",
     "storyboard:worker": "npm run storyboard:worker --workspace @vid-explain/web",
+    "generation:worker": "npm run generation:worker --workspace @vid-explain/web",
+    "render:worker": "npm run render:worker --workspace @vid-explain/web",
+    "render:test": "npm run render:test --workspace @vid-explain/web",
     "media:test": "npm run media:test --workspace @vid-explain/web"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.9"
+  },
+  "overrides": {
+    "inngest": {
+      "zod": "4.6.7",
+      "rimraf": "6.1.4"
+    }
   }
 }

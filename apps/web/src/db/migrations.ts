@@ -168,7 +168,8 @@ async function ensureCollection(
     }
   }
   await assertCollectionValidator(db, definition);
-  await db.collection(definition.name).createIndexes(definition.indexes);
+  if (definition.indexes.length)
+    await db.collection(definition.name).createIndexes(definition.indexes);
   await assertCollectionIndexes(db, definition);
 }
 

@@ -11,6 +11,13 @@ import { type MediaBucket, serveMedia } from "../../media-gateway/worker.ts";
 import { createAuthEngine, signInWithPassword } from "../src/auth/engine.ts";
 import { createDatabaseClient } from "../src/db/connection.ts";
 import { applyDatabaseFoundation } from "../src/db/foundation.ts";
+import { applyGenerationSchema } from "../src/jobs/migration.ts";
+import { jobs, outbox } from "../src/jobs/repository.ts";
+import {
+  dispatchGeneration,
+  reconcileGeneration,
+  runGeneration,
+} from "../src/jobs/worker.ts";
 import { applyMediaSchema } from "../src/media/migration.ts";
 import {
   type AssetKind,
@@ -72,6 +79,7 @@ test("invite-only accounts, private sessions, throttling and revocation", async 
     BETTER_AUTH_SECRET: secret,
     MEDIA_GATEWAY_URL: origin,
     MEDIA_SERVICE_SECRET: mediaSecret,
+    INNGEST_SIGNING_KEY: `signkey-test-${randomBytes(32).toString("hex")}`,
     NEXT_TELEMETRY_DISABLED: "1",
   };
 
@@ -381,6 +389,8 @@ test("invite-only accounts, private sessions, throttling and revocation", async 
     assert.equal((await request("/api/readiness")).status, 503);
     assert.equal(await applyMediaSchema(db), "applied");
     assert.equal(await applyMediaSchema(db), "already applied");
+    assert.equal(await applyGenerationSchema(db), "applied");
+    assert.equal(await applyGenerationSchema(db), "already applied");
     assert.equal(await applyStoryboardSchema(db), "already applied");
     assert.equal(await applyIdeaDraftSchema(db), "already applied");
     assert.equal(await applyProjectSchema(db), "already applied");
@@ -1520,6 +1530,157 @@ test("invite-only accounts, private sessions, throttling and revocation", async 
         .data.id,
       approvedVersion.id,
     );
+    const generationInput = {
+      storyboardId: revisedVersion.id,
+      approvalId: approvedVersion.id,
+      expectedDraftRevision: working.revision,
+      expectedDraftHash: working.contentHash,
+      expectedContentHash: revisedVersion.contentHash,
+      confirm: true,
+    };
+    const queueKey = randomBytes(16).toString("hex");
+    const queue = (key = randomBytes(16).toString("hex")) =>
+      versionPost("generations", generationInput, key);
+    const readJob = (id: string, cookie = secondCookie) =>
+      request(`/api/jobs/${id}`, { headers: { Cookie: cookie } });
+    const cancelKey = randomBytes(16).toString("hex");
+    const cancel = (
+      id: string,
+      expectedRevision: number,
+      key = randomBytes(16).toString("hex"),
+    ) =>
+      request(`/api/jobs/${id}/cancel`, {
+        method: "POST",
+        headers: {
+          Cookie: secondCookie,
+          Origin: origin,
+          "Content-Type": "application/json",
+          "Idempotency-Key": key,
+        },
+        body: JSON.stringify({ expectedRevision }),
+      });
+    const tokenId = `apr_${"a".repeat(32)}`;
+    assert.equal(
+      (
+        await versionPost("generations", {
+          ...generationInput,
+          approvalId: tokenId,
+        })
+      ).status,
+      409,
+    );
+    assert.equal(
+      (await versionPost("generations", generationInput, queueKey, firstCookie))
+        .status,
+      404,
+    );
+    const unsigned = await request("/api/inngest", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: "{}",
+    });
+    assert.equal(unsigned.status, 401);
+    const [firstGenerationResponse, repeatedGenerationResponse] =
+      await Promise.all([queue(queueKey), queue(queueKey)]);
+    assert.equal(firstGenerationResponse.status, 202);
+    assert.equal(repeatedGenerationResponse.status, 202);
+    const initialJob = (await firstGenerationResponse.json()).data;
+    assert.deepEqual(
+      (await repeatedGenerationResponse.json()).data,
+      initialJob,
+    );
+    assert.equal(
+      [firstGenerationResponse, repeatedGenerationResponse].filter(
+        (res) => res.headers.get("idempotency-replayed") === "true",
+      ).length,
+      1,
+    );
+    assert.equal(initialJob.inputSnapshot, undefined);
+    assert.equal((await readJob(initialJob.id, firstCookie)).status, 404);
+    assert.equal((await queue()).status, 409);
+    assert.equal((await cancel(initialJob.id, 2)).status, 409);
+    const cancelled = await cancel(initialJob.id, 1, cancelKey);
+    assert.equal(cancelled.status, 200);
+    const cancelledView = (await cancelled.json()).data;
+    assert.equal(cancelledView.state, "cancelled");
+    assert.deepEqual(
+      (await (await cancel(initialJob.id, 1, cancelKey)).json()).data,
+      cancelledView,
+    );
+    let eventsSent = 0;
+    await dispatchGeneration(db, async () => {
+      eventsSent++;
+    });
+    assert.equal(eventsSent, 0);
+
+    const dispatched = (await (await queue()).json()).data;
+    await dispatchGeneration(db, async () => {
+      throw new Error("fixture transport unavailable");
+    });
+    const pending = await outbox(db).findOne({ jobId: dispatched.id });
+    assert.equal(pending?.state, "pending");
+    await outbox(db).updateOne(
+      { jobId: dispatched.id },
+      { $set: { availableAt: new Date(0) } },
+    );
+    await dispatchGeneration(db, async (event) => {
+      assert.equal(event.id, pending?._id);
+      assert.deepEqual(event.data, { jobId: dispatched.id });
+      await Promise.all([
+        runGeneration(db, event.data.jobId),
+        runGeneration(db, event.data.jobId),
+      ]);
+      eventsSent++;
+    });
+    const prepared = (await (await readJob(dispatched.id)).json()).data;
+    assert.equal(prepared.state, "needs_input");
+    assert.equal(prepared.errorCode, "RENDERER_NOT_CONNECTED");
+    assert.equal(prepared.attempt, 1);
+    assert.equal(eventsSent, 1);
+
+    const interrupted = (await (await queue()).json()).data;
+    await jobs(db).updateOne(
+      { _id: interrupted.id },
+      {
+        $set: { state: "running", stage: "checking", leaseUntil: new Date(0) },
+        $inc: { fence: 1, attempt: 1, revision: 1 },
+      },
+    );
+    await reconcileGeneration(db);
+    const resumed = (await (await readJob(interrupted.id)).json()).data;
+    assert.equal(resumed.state, "needs_input");
+    assert.equal(resumed.attempt, 2);
+
+    const running = (await (await queue()).json()).data;
+    await jobs(db).updateOne(
+      { _id: running.id },
+      {
+        $set: {
+          state: "running",
+          stage: "checking",
+          leaseUntil: new Date(Date.now() + 90_000),
+        },
+      },
+    );
+    const cancellation = await cancel(running.id, 1);
+    assert.equal(cancellation.status, 200);
+    assert.equal((await cancellation.json()).data.state, "cancel_requested");
+    await reconcileGeneration(db);
+    assert.equal(
+      (await (await readJob(running.id)).json()).data.state,
+      "cancelled",
+    );
+    const expiredGeneration = (await (await queue()).json()).data;
+    await jobs(db).updateOne(
+      { _id: expiredGeneration.id },
+      { $set: { deadlineAt: new Date(0) } },
+    );
+    await reconcileGeneration(db);
+    assert.equal(
+      (await (await readJob(expiredGeneration.id)).json()).data.errorCode,
+      "QUEUE_EXPIRED",
+    );
+
     const restoredResponse = await versionPost("draft/restore", {
       ...applyVersion,
       expectedDraftRevision: working.revision,
@@ -1540,6 +1701,10 @@ test("invite-only accounts, private sessions, throttling and revocation", async 
     assert.equal(approvalReplay.headers.get("idempotency-replayed"), "true");
     assert.deepEqual((await approvalReplay.json()).data, approvedVersion);
     assert.equal((await readVersion(revisedVersion.id)).state, "approved");
+    assert.equal((await queue()).status, 409);
+    const generationReplay = await queue(queueKey);
+    assert.equal(generationReplay.headers.get("idempotency-replayed"), "true");
+    assert.deepEqual((await generationReplay.json()).data, initialJob);
 
     const mediaProjectResponse = await projectRequest(
       "",
