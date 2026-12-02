@@ -2,12 +2,18 @@
 
 import { useState } from "react";
 
-export function SignOutButton() {
+export function SignOutButton({
+  confirmSignOut,
+  onSignedOut,
+}: {
+  confirmSignOut?: () => boolean;
+  onSignedOut?: () => void;
+} = {}) {
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
 
   async function signOut() {
-    if (pending) return;
+    if (pending || (confirmSignOut && !confirmSignOut())) return;
     setPending(true);
     setError("");
     try {
@@ -17,6 +23,7 @@ export function SignOutButton() {
         body: "{}",
       });
       if (!response.ok) throw new Error("Sign-out failed.");
+      onSignedOut?.();
       window.location.replace("/sign-in");
     } catch {
       setError("Sign-out is temporarily unavailable.");

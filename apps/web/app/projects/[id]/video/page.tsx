@@ -5,6 +5,7 @@ import { VideoReview } from "@/components/video-review";
 import { getWebAuth, readAdmittedSession } from "@/src/auth/runtime";
 import { HttpError } from "@/src/http";
 import { projectId } from "@/src/projects/contracts";
+import { videoIdPattern } from "@/src/videos/contracts";
 import { ensureVideoSchema } from "@/src/videos/migration";
 import { listVideos, readVideo } from "@/src/videos/repository";
 
@@ -12,28 +13,37 @@ export const metadata = { title: "Preview & Review", referrer: "no-referrer" };
 
 export default async function VideoReviewPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ id: string }>;
+  searchParams: Promise<{ version?: string | string[] }>;
 }) {
   const auth = await readAdmittedSession(await headers());
   if (auth.status !== "active") redirect("/sign-in");
   const id = projectId.safeParse((await params).id);
   if (!id.success) notFound();
+  const { version } = await searchParams;
+  if (
+    version !== undefined &&
+    (typeof version !== "string" || !videoIdPattern.test(version))
+  )
+    notFound();
   const { db } = await getWebAuth();
   const ownerId = auth.data.user.id;
   try {
     await ensureVideoSchema(db);
     const initial = await listVideos(db, { ownerId, projectId: id.data });
-    const selectedId = initial.project.selectedVideoId;
-    const selected = selectedId
-      ? (initial.data.find((video) => video.id === selectedId) ??
-        (await readVideo(db, ownerId, selectedId).catch((error) => {
+    const currentId = version ?? initial.project.selectedVideoId;
+    const requested = currentId
+      ? (initial.data.find((video) => video.id === currentId) ??
+        (await readVideo(db, ownerId, currentId).catch((error) => {
           if (error instanceof HttpError && error.status === 404) return null;
           throw error;
         })))
       : null;
+    if (version && requested?.projectId !== id.data) notFound();
     const current =
-      (selected?.projectId === id.data ? selected : null) ??
+      (requested?.projectId === id.data ? requested : null) ??
       initial.data[0] ??
       null;
     return (
@@ -58,7 +68,12 @@ export default async function VideoReviewPage({
             <h1>Preview &amp; Review</h1>
             <p>{initial.project.title}</p>
           </div>
-          <VideoReview initial={initial} current={current} ownerId={ownerId} />
+          <VideoReview
+            initial={initial}
+            current={current}
+            ownerId={ownerId}
+            revisionEnabled={process.env.VIDEO_RENDER_MODE === "local"}
+          />
         </section>
       </SiteShell>
     );

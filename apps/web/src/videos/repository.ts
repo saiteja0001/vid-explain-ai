@@ -10,18 +10,19 @@ import {
 } from "../jobs/repository.ts";
 import { assets } from "../media/repository.ts";
 import { base, hash } from "../projects/repository.ts";
-import type {
-  ReviewInput,
-  Selection,
-  VideoApproval,
-  VideoPage,
-  VideoView,
+import {
+  type ReviewInput,
+  type Selection,
+  type VideoApproval,
+  type VideoPage,
+  type VideoView,
+  videoIdForJob,
 } from "./contracts.ts";
 
 type Scope = { ownerId: string; projectId: string };
 type Base = ReturnType<typeof base> & Scope;
 type Video = Base &
-  Omit<VideoView, "id" | "approval" | "createdAt"> & {
+  Omit<VideoView, "id" | "approval" | "createdAt" | "parentVideoId"> & {
     jobId: string;
     storyApprovalId: string;
     renderSpec: GenerationJob["inputSnapshot"];
@@ -79,7 +80,7 @@ export async function materializeVideo(
   initializeSelection: boolean,
 ) {
   const scope = scopeOf(job);
-  const _id = `vid_${job._id.slice(4)}`;
+  const _id = videoIdForJob(job._id);
   const pair = await mediaPair(
     db,
     scope,
@@ -185,6 +186,7 @@ function approvalView(row: Approval): VideoApproval {
 function videoView(row: Video, approval?: Approval): VideoView {
   return {
     id: row._id,
+    parentVideoId: row.renderSpec.captionRevision?.parentVideoId ?? null,
     projectId: row.projectId,
     storyboardId: row.storyboardId,
     title: row.title,
@@ -283,6 +285,13 @@ export function readVideo(db: Db, ownerId: string, id: string) {
     );
     return videoView(row, approval ?? undefined);
   });
+}
+
+export function readRevisionSource(db: Db, ownerId: string, id: string) {
+  return transaction(
+    db,
+    async (session) => (await ownedVideo(db, ownerId, id, session)).row,
+  );
 }
 
 export function reviewVideo(

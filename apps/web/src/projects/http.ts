@@ -69,6 +69,7 @@ export function validate<T extends z.ZodType>(
 export async function projectResponse(
   request: Request,
   handle: (ctx: Context) => Promise<Response>,
+  verify = ensureProjectSchema,
 ) {
   const requestId = `req_${randomBytes(16).toString("hex")}`;
   const headers = new Headers({
@@ -97,7 +98,7 @@ export async function projectResponse(
         );
       }
     }
-    await ensureProjectSchema(auth.db);
+    await verify(auth.db);
     return await handle({
       ...auth,
       owner: session.data.user.id,

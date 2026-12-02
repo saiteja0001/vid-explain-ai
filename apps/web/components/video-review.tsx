@@ -1,7 +1,10 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { jobIdPattern, type JobView } from "@/src/jobs/contracts";
+import type { CaptionOverride } from "@/src/render/captions";
 import {
+  captionRequestTimeoutMs,
   type ReviewInput,
   type Selection,
   type VideoApproval,
@@ -9,9 +12,29 @@ import {
   type VideoView,
   videoIdPattern,
 } from "@/src/videos/contracts";
+import { CaptionEditor } from "./caption-editor";
+import { GenerationPanel } from "./generation-panel";
 import { jsonCommand, projectApi, ProjectRequestError } from "./project-api";
 
-type Command = ReviewInput & { key: string; videoId: string };
+type RevisionInput =
+  | {
+      action: "captions";
+      expectedRenderSpecHash: string;
+      overrides: CaptionOverride[];
+    }
+  | { action: "regenerate"; expectedRenderSpecHash: string };
+type Command = (ReviewInput | RevisionInput) & { key: string; videoId: string };
+type RevisionResult = {
+  sourceVideoId: string;
+  sourceRenderSpecHash: string;
+  job: JobView;
+};
+const recoveryLabel = {
+  approve: "Check approval request",
+  select: "Check selection request",
+  captions: "Check caption revision request",
+  regenerate: "Check render request",
+};
 type Grant = { url: string; expiresAt: string };
 type MediaAction = "preview" | "video" | "captions";
 const actions: Record<MediaAction, string> = {
@@ -31,7 +54,7 @@ function pendingCommands(prefix: string) {
         command?.key &&
         key === prefix + command.key &&
         videoIdPattern.test(command.videoId) &&
-        (command.action === "approve" || command.action === "select")
+        Object.hasOwn(recoveryLabel, command.action)
       )
         values.push(command);
     } catch {
@@ -218,16 +241,19 @@ export function VideoReview({
   initial,
   current,
   ownerId,
+  revisionEnabled,
 }: {
   initial: VideoPage;
   current: VideoView | null;
   ownerId: string;
+  revisionEnabled?: boolean;
 }) {
   const [page, setPage] = useState(initial);
   const [video, setVideo] = useState(current);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
   const [pending, setPending] = useState<Command[]>([]);
+  const [generation, setGeneration] = useState("");
   const prefix = `videxplain:video-review:v1:${ownerId}:${initial.project.id}:`;
   const refreshPending = useCallback(() => {
     try {
@@ -292,11 +318,37 @@ export function VideoReview({
     }
     refreshPending();
     try {
-      const { data } = await projectApi<{ data: VideoApproval | Selection }>(
+      const { data } = await projectApi<{
+        data: VideoApproval | Selection | RevisionResult;
+      }>(
         `/api/videos/${videoId}/${action}`,
-        jsonCommand("POST", body, key, ownerId),
+        jsonCommand(
+          action === "captions" ? "PATCH" : "POST",
+          body,
+          key,
+          ownerId,
+        ),
+        action === "captions" || action === "regenerate"
+          ? captionRequestTimeoutMs
+          : undefined,
       );
+      if (command.action === "captions" || command.action === "regenerate") {
+        if (
+          !("job" in data) ||
+          data.sourceVideoId !== videoId ||
+          data.sourceRenderSpecHash !== command.expectedRenderSpecHash ||
+          data.job.projectId !== initial.project.id ||
+          !jobIdPattern.test(data.job.id)
+        )
+          throw new Error("Revision response did not match the command.");
+        localStorage.removeItem(storageKey);
+        refreshPending();
+        setGeneration(data.job.id);
+        setNotice("A new video version was queued.");
+        return;
+      }
       if (
+        !("projectId" in data) ||
         data.projectId !== initial.project.id ||
         (action === "approve"
           ? !("subjectId" in data) || data.subjectId !== videoId
@@ -337,7 +389,9 @@ export function VideoReview({
         await refresh().catch(() => {});
       } else {
         setNotice(
-          "Could not confirm the command. Check the saved request to recover its result.",
+          failure instanceof ProjectRequestError && failure.status === 503
+            ? `${failure.message} The request is saved for recovery.`
+            : "Could not confirm the command. Check the saved request to recover its result.",
         );
       }
     } finally {
@@ -345,7 +399,7 @@ export function VideoReview({
     }
   }
 
-  function submit(input: ReviewInput) {
+  function submit(input: ReviewInput | RevisionInput) {
     if (video)
       void send({ ...input, videoId: video.id, key: crypto.randomUUID() });
   }
@@ -374,9 +428,7 @@ export function VideoReview({
           disabled={busy}
           onClick={() => void send(command)}
         >
-          {command.action === "approve"
-            ? "Check approval request"
-            : "Check selection request"}
+          {recoveryLabel[command.action]}
         </button>
       ))}
       {video ? (
@@ -410,6 +462,7 @@ export function VideoReview({
                     {row.title} · {Math.round(row.durationSeconds)} s
                     {page.project.selectedVideoId === row.id && " · Selected"}
                     {row.approval && " · Approved"}
+                    {row.parentVideoId && " · Revision"}
                     <time
                       className="video-version-time"
                       dateTime={row.createdAt}
@@ -449,6 +502,37 @@ export function VideoReview({
         </div>
       ) : (
         <p role="status">Finished videos will appear here after generation.</p>
+      )}
+      {revisionEnabled && video && (
+        <CaptionEditor
+          key={video.id}
+          video={video}
+          ownerId={ownerId}
+          busy={busy}
+          onSave={(overrides) =>
+            submit({
+              action: "captions",
+              expectedRenderSpecHash: video.renderSpecHash,
+              overrides,
+            })
+          }
+          onRegenerate={() =>
+            submit({
+              action: "regenerate",
+              expectedRenderSpecHash: video.renderSpecHash,
+            })
+          }
+        />
+      )}
+      {(revisionEnabled || generation) && (
+        <GenerationPanel
+          key={generation}
+          jobId={generation || undefined}
+          owner={{ ownerId, projectId: initial.project.id }}
+          input={null}
+          renderingEnabled
+          statusOnly
+        />
       )}
     </>
   );

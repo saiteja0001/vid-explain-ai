@@ -14,6 +14,7 @@ import {
   flags,
   type ProjectFilter,
 } from "./contracts.ts";
+import { voicePreset } from "./voice.ts";
 
 type RecordBase = {
   _id: string;
@@ -636,7 +637,7 @@ export function createProject(
         editablePlan: null,
         notes: "",
         topic: "",
-        voicePreset: prefer?.defaultVoicePreset ?? "daniel-test",
+        voicePreset: prefer?.defaultVoicePreset ?? voicePreset.id,
       };
       const draft: Draft = {
         ...base("drf", ownerId, now),

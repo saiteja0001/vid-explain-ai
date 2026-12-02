@@ -135,6 +135,7 @@ test("publishes private assets only after an exact streamed readback", async () 
 test("R2 adapter uses conditional writes and reads the stored stream", async (t) => {
   const bytes = Uint8Array.of(1, 2, 3);
   const sha256 = digest(bytes);
+  let stalledBody: Readable | undefined;
   const sent = t.mock.method(
     S3Client.prototype,
     "send",
@@ -149,7 +150,7 @@ test("R2 adapter uses conditional writes and reads the stored stream", async (t)
       }
       assert.ok(command instanceof GetObjectCommand);
       return {
-        Body: Readable.from([bytes]),
+        Body: stalledBody ?? Readable.from([bytes]),
         ContentLength: bytes.length,
         ContentType: "video/mp4",
         Metadata: { sha256 },
@@ -176,7 +177,19 @@ test("R2 adapter uses conditional writes and reads the stored stream", async (t)
   const chunks = [];
   for await (const chunk of stored.body) chunks.push(chunk);
   assert.deepEqual(Buffer.concat(chunks), Buffer.from(bytes));
-  assert.equal(sent.mock.callCount(), 2);
+
+  stalledBody = new Readable({ read() {} });
+  const stop = new AbortController();
+  const stalled = await store.read(asset.objectKey, stop.signal);
+  assert.ok(stalled);
+  const interrupted = assert.rejects(
+    stalled.body[Symbol.asyncIterator]().next(),
+    { name: "AbortError" },
+  );
+  stop.abort();
+  await interrupted;
+  assert.equal(stalledBody.destroyed, true);
+  assert.equal(sent.mock.callCount(), 3);
 });
 
 test("normalizes one range and rejects malformed or impossible requests", () => {

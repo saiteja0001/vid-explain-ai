@@ -17,7 +17,13 @@ export const speechSchema = z.object({
   }),
 });
 export type Speech = z.infer<typeof speechSchema>;
-export type Caption = { start: number; end: number; text: string };
+export type Caption = {
+  start: number;
+  end: number;
+  text: string;
+  sourceStart: number;
+  sourceEnd: number;
+};
 export type TimedScene = {
   id: string;
   title: string;
@@ -107,6 +113,14 @@ export async function compileSpeech(
   }
   const frames = Math.ceil(duration * fps);
   const words = [...scene.narration.matchAll(/\S+/gu)];
+  const offsets = new Map<number, number>();
+  let unit = 0;
+  let point = 0;
+  for (const character of scene.narration) {
+    offsets.set(unit, point++);
+    unit += character.length;
+  }
+  offsets.set(unit, point);
   const captions: Caption[] = [];
   for (let index = 0; index < words.length; index += 5) {
     const group = words.slice(index, index + 5);
@@ -123,11 +137,14 @@ export async function compileSpeech(
       start,
       end,
       text: group.map((word) => word[0]).join(" "),
+      sourceStart: offsets.get(first.index) ?? 0,
+      sourceEnd: offsets.get(last.index + last[0].length) ?? point,
     };
     const previous = captions.at(-1);
     if (previous && start <= previous.start) {
       previous.end = Math.max(previous.end, end);
       previous.text += ` ${caption.text}`;
+      previous.sourceEnd = caption.sourceEnd;
     } else if (end > start) {
       if (previous) previous.end = Math.min(previous.end, start);
       captions.push(caption);

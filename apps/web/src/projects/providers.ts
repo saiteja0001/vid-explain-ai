@@ -208,11 +208,7 @@ export async function brainstorm(
   }
 }
 
-export const voicePreset = {
-  id: "daniel-test",
-  name: "Daniel (test voice)",
-  previewPath: "/api/voices/daniel-test/preview",
-};
+export { voicePreset } from "./voice.ts";
 
 export async function voicePreview() {
   const key = process.env.ELEVENLABS_API_KEY?.trim();

@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
+import { EventEmitter, once } from "node:events";
 import { readFile, writeFile } from "node:fs/promises";
 import { test } from "node:test";
 import { createDatabaseClient } from "../src/db/connection.ts";
@@ -25,9 +26,11 @@ import {
   applyProjectSchema,
 } from "../src/projects/migration.ts";
 import { createProject, saveIdeaDraft } from "../src/projects/repository.ts";
-import { renderSettings } from "../src/render/config.ts";
+import { type RenderConfig, renderSettings } from "../src/render/config.ts";
+import { fitCaption } from "../src/render/caption-layout.ts";
 import { localRender } from "../src/render/local.ts";
 import { revealOpacity } from "../src/render/motion.ts";
+import { compileSpeech } from "../src/render/timing.ts";
 import { processRender } from "../src/render/worker.ts";
 import type { Plan } from "../src/storyboards/contracts.ts";
 import { applyStoryboardEditorSchema } from "../src/storyboards/editor-migration.ts";
@@ -35,12 +38,14 @@ import { applyStoryboardSchema } from "../src/storyboards/migration.ts";
 import { insertStoryboard } from "../src/storyboards/repository.ts";
 import { applyStoryboardVersionSchemas } from "../src/storyboards/version-migrations.ts";
 import { approveStoryboard } from "../src/storyboards/versions.ts";
+import { videoIdForJob } from "../src/videos/contracts.ts";
 import { applyVideoSchema } from "../src/videos/migration.ts";
 import {
   listVideos,
   readVideo,
   reviewVideo,
 } from "../src/videos/repository.ts";
+import { readCaptionReview, reviseVideo } from "../src/videos/revisions.ts";
 
 const key = () => randomBytes(16).toString("hex");
 const uri = process.env.MONGODB_TEST_URI;
@@ -92,7 +97,11 @@ test("an approved job renders once and promotes both verified assets", async () 
   const db = client.db(database);
   const mp3 = await readFile(fixture);
   const ownerId = "render-fixture";
-  const config = () => ({ ...renderSettings, voiceId: "f".repeat(20) });
+  const config = () => ({
+    ...renderSettings,
+    rendererVersion: "plan-v2-1" as const,
+    voiceId: "f".repeat(20),
+  });
   const objects = new Map<string, { asset: Asset; body: Uint8Array }>();
   let failCaptionUpload = false;
   const storage: MediaStore = {
@@ -193,11 +202,22 @@ test("an approved job renders once and promotes both verified assets", async () 
     });
     const confirmed = { ...input, acknowledgePossibleRepeat: true as const };
     const queued = await queueGeneration(db, scope, key(), confirmed, config);
+    const signal = new AbortController().signal;
+    assert.equal(
+      await processRender(
+        db,
+        { storage, render: async () => assert.fail("Speech is required") },
+        signal,
+        queued.data.id,
+      ),
+      false,
+    );
+    assert.deepEqual(
+      await readGeneration(db, ownerId, queued.data.id),
+      queued.data,
+    );
     let calls = 0;
-    const speech = async (
-      _settings: ReturnType<typeof config>,
-      text: string,
-    ) => {
+    const speech = async (_settings: RenderConfig, text: string) => {
       calls += 1;
       const characters = [...text];
       return {
@@ -213,7 +233,6 @@ test("an approved job renders once and promotes both verified assets", async () 
         },
       };
     };
-    const signal = new AbortController().signal;
     const start = performance.now();
     let verifiedVideo:
       | Awaited<ReturnType<ReturnType<typeof localRender>>>
@@ -499,8 +518,236 @@ test("an approved job renders once and promotes both verified assets", async () 
       (await readGeneration(db, ownerId, abandoned.data.id)).state,
       "cancelled",
     );
+
+    const unicodeScene = {
+      ...plan.scenes[0],
+      narration: `🧲 ${narration}`,
+      events: [],
+    };
+    const unicode = await compileSpeech(
+      unicodeScene,
+      await speech(config(), unicodeScene.narration),
+      30,
+      "scene-0.mp3",
+    );
+    assert.equal(
+      unicode.timed.captions[0].sourceEnd,
+      [..."🧲 Hold two bar magnets"].length,
+    );
+
+    const openStorage = () => storage;
+    const neverOpen = () => assert.fail("This request must not access storage");
+    const reads = new EventEmitter();
+    let startedReads = 0;
+    const saved = await readCaptionReview(db, ownerId, version.id, () => ({
+      ...storage,
+      async read(objectKey, signal) {
+        startedReads += 1;
+        if (startedReads < plan.scenes.length)
+          await once(reads, "all-started", { signal });
+        else reads.emit("all-started");
+        return storage.read(objectKey, signal);
+      },
+    }));
+    assert.deepEqual(
+      [...new Set(saved.groups.map((group) => group.sceneId))],
+      plan.scenes.map((scene) => scene.id),
+    );
+    await assert.rejects(
+      readCaptionReview(db, "another-owner", version.id, neverOpen),
+      { code: "NOT_FOUND" },
+    );
+    const {
+      originalText,
+      displayText: _displayText,
+      start: _start,
+      end: _end,
+      ...group
+    } = saved.groups[0];
+    const displayText = originalText.toUpperCase().replace(" ", "   ");
+    const override = { ...group, displayText };
+    const expectedRenderSpecHash = version.renderSpecHash;
+    const renderInput = { expectedRenderSpecHash, overrides: [override] };
+    await assert.rejects(
+      reviseVideo(
+        db,
+        ownerId,
+        version.id,
+        key(),
+        { expectedRenderSpecHash: "a".repeat(64) },
+        neverOpen,
+        true,
+      ),
+      { code: "SOURCE_CHANGED" },
+    );
+    await assert.rejects(
+      reviseVideo(
+        db,
+        ownerId,
+        version.id,
+        key(),
+        { expectedRenderSpecHash, overrides: [] },
+        openStorage,
+        true,
+      ),
+      { code: "NO_CHANGES" },
+    );
+    await assert.rejects(
+      reviseVideo(
+        db,
+        ownerId,
+        version.id,
+        key(),
+        {
+          ...renderInput,
+          overrides: [{ ...override, displayText: `${displayText} extra` }],
+        },
+        openStorage,
+        true,
+      ),
+      { code: "CAPTION_MEANING_CHANGE" },
+    );
+    await assert.rejects(
+      reviseVideo(
+        db,
+        ownerId,
+        version.id,
+        key(),
+        {
+          ...renderInput,
+          overrides: [override, override],
+        },
+        openStorage,
+        true,
+      ),
+      { code: "INVALID_SPAN" },
+    );
+    const revisionKey = key();
+    const revision = await reviseVideo(
+      db,
+      ownerId,
+      version.id,
+      revisionKey,
+      renderInput,
+      openStorage,
+      true,
+    );
+    assert.deepEqual(
+      await reviseVideo(
+        db,
+        ownerId,
+        version.id,
+        revisionKey,
+        renderInput,
+        neverOpen,
+        false,
+      ),
+      {
+        ...revision,
+        replayed: true,
+      },
+    );
+    await assert.rejects(
+      reviseVideo(
+        db,
+        ownerId,
+        version.id,
+        key(),
+        { expectedRenderSpecHash },
+        openStorage,
+        true,
+      ),
+      { code: "PROJECT_BUSY" },
+    );
+    const speechCount = calls;
+    await processRender(
+      db,
+      {
+        storage,
+        render: async (scenes, settings) => {
+          assert.equal(settings.rendererVersion, "plan-v2-2");
+          assert.equal(scenes[0].captions[0].text, displayText);
+          assert.equal(scenes[0].captions[0].start, saved.groups[0].start);
+          assert.equal(scenes[0].captions[0].end, saved.groups[0].end);
+          return rendered;
+        },
+      },
+      signal,
+      revision.data.job.id,
+    );
+    const revisionResult = await readGeneration(
+      db,
+      ownerId,
+      revision.data.job.id,
+    );
+    assert.equal(revisionResult.state, "succeeded");
+    assert.ok(revisionResult.output);
+    const captionAsset = await assets(db).findOne({
+      _id: revisionResult.output.captionsAssetId,
+    });
+    assert.ok(captionAsset);
+    assert.ok(
+      Buffer.from(objects.get(captionAsset.objectKey)?.body ?? [])
+        .toString()
+        .includes(displayText),
+    );
+    const descendants = await listVideos(db, scope);
+    const revised = descendants.data[0];
+    assert.equal(revised.id, videoIdForJob(revision.data.job.id));
+    assert.equal(revised.parentVideoId, version.id);
+    assert.equal(revised.approval, null);
+    assert.equal(descendants.project.selectedVideoId, latest.data[0].id);
+    assert.ok((await readVideo(db, ownerId, version.id)).approval);
+    const revisedCaptions = await readCaptionReview(
+      db,
+      ownerId,
+      revised.id,
+      openStorage,
+    );
+    assert.equal(revisedCaptions.groups[0].displayText, displayText);
+
+    const regenerated = await reviseVideo(
+      db,
+      ownerId,
+      revised.id,
+      key(),
+      { expectedRenderSpecHash: revised.renderSpecHash },
+      openStorage,
+      true,
+    );
+    const speechStage = await db
+      .collection("speechStages")
+      .findOne({ jobId: queued.data.id });
+    assert.ok(speechStage);
+    objects.delete(speechStage.objectKey);
+    await processRender(
+      db,
+      {
+        storage,
+        render: async () => assert.fail("Missing speech must stop the job"),
+      },
+      signal,
+      regenerated.data.job.id,
+    );
+    const missing = await readGeneration(db, ownerId, regenerated.data.job.id);
+    assert.equal(missing.state, "needs_input");
+    assert.equal(missing.errorCode, "SPEECH_RECOVERY_REQUIRED");
+    assert.equal(calls, speechCount);
+    assert.equal((await listVideos(db, scope)).data[0].id, revised.id);
   } finally {
     await db.dropDatabase();
     await client.close();
   }
+});
+
+test("caption layout retains interior spacing and refuses text that cannot fit", () => {
+  const estimate = (text: string, size: number) => text.length * size;
+  assert.deepEqual(fitCaption("hello   world", estimate, 320), {
+    lines: ["hello   ", "world"],
+    size: 40,
+  });
+  assert.throws(
+    () => fitCaption("word".repeat(20), estimate, 200),
+    /safe area/,
+  );
 });

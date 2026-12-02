@@ -29,7 +29,7 @@ export type MediaObject = {
 };
 export interface MediaStore {
   putIfAbsent(asset: Asset, body: Uint8Array): Promise<void>;
-  read(key: string): Promise<MediaObject | null>;
+  read(key: string, signal?: AbortSignal): Promise<MediaObject | null>;
 }
 type ProduceInput = MediaScope & {
   assetId: string;
@@ -90,12 +90,15 @@ export async function readVerifiedMedia(
   store: MediaStore,
   expected: Pick<Asset, "objectKey" | "contentType" | "bytes" | "sha256">,
   collect?: (chunk: Uint8Array) => void,
+  signal?: AbortSignal,
 ) {
-  const stored = await store.read(expected.objectKey);
+  signal?.throwIfAborted();
+  const stored = await store.read(expected.objectKey, signal);
   if (!stored) throw new Error("Missing private object.");
   const digest = createHash("sha256");
   let bytes = 0;
   for await (const chunk of stored.body) {
+    signal?.throwIfAborted();
     bytes += chunk.byteLength;
     if (
       bytes > expected.bytes ||
@@ -107,6 +110,7 @@ export async function readVerifiedMedia(
     digest.update(chunk);
     collect?.(chunk);
   }
+  signal?.throwIfAborted();
   if (bytes !== expected.bytes || digest.digest("hex") !== expected.sha256)
     throw new Error("Private object bytes differ.");
 }

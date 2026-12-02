@@ -1,4 +1,6 @@
 export const videoIdPattern = /^vid_[a-f0-9]{32}$/;
+export const videoIdForJob = (jobId: string) => `vid_${jobId.slice(4)}`;
+export const captionRequestTimeoutMs = 20_000;
 export type VideoApproval = {
   id: string;
   projectId: string;
@@ -10,6 +12,7 @@ export type VideoApproval = {
   approvedAt: string;
 };
 export type VideoView = {
+  parentVideoId: string | null;
   id: string;
   projectId: string;
   storyboardId: string;

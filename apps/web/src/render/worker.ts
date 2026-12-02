@@ -1,5 +1,6 @@
 import type { ClientSession, Db } from "mongodb";
 import { Long } from "mongodb";
+import { HttpError } from "../http.ts";
 import type { GenerationError, GenerationStage } from "../jobs/contracts.ts";
 import {
   type GenerationJob,
@@ -22,7 +23,21 @@ import {
 import { base, hash } from "../projects/repository.ts";
 import type { Plan } from "../storyboards/contracts.ts";
 import { materializeVideo } from "../videos/repository.ts";
+import {
+  captionKey,
+  type CaptionGroup,
+  validateOverrides,
+} from "./captions.ts";
 import type { RenderConfig } from "./config.ts";
+import {
+  groupsForScene,
+  readSpeechObject,
+  savedScene,
+  speechAssetId,
+  speechFingerprint,
+  speechStages as journal,
+  type SpeechStage,
+} from "./saved-speech.ts";
 import { maxSpeechBytes, type Synthesize } from "./speech.ts";
 import {
   captionsFile,
@@ -35,15 +50,6 @@ import {
 
 type Scene = Plan["scenes"][number];
 type Scope = { ownerId: string; projectId: string };
-type SpeechStage = ReturnType<typeof base> &
-  Scope & {
-    jobId: string;
-    sceneId: string;
-    fingerprint: string;
-    objectKey: string;
-    state: "request_started" | "stored";
-    result: { bytes: number; sha256: string } | null;
-  };
 export type RenderScene = TimedScene & { bytes: Buffer };
 export type Render = (
   scenes: RenderScene[],
@@ -52,10 +58,9 @@ export type Render = (
 ) => Promise<{ video: Buffer; durationSeconds: number }>;
 export type RenderDependencies = {
   storage: MediaStore;
-  synthesize: Synthesize;
+  synthesize?: Synthesize;
   render: Render;
 };
-const journal = (db: Db) => db.collection<SpeechStage>("speechStages");
 const scheduler = (db: Db) =>
   db.collection<{ _id: string; revision: Long }>("renderScheduler");
 const projectRows = (db: Db) =>
@@ -76,7 +81,7 @@ class RenderFailure extends Error {
 }
 class LeaseLost extends Error {}
 
-async function claimRender(db: Db, id?: string) {
+async function claimRender(db: Db, canSynthesize: boolean, id?: string) {
   const stamp = new Date();
   await scheduler(db).updateOne(
     { _id: "render" },
@@ -116,6 +121,9 @@ async function claimRender(db: Db, id?: string) {
       {
         ...(id && { _id: id }),
         "inputSnapshot.renderConfig": { $exists: true },
+        ...(!canSynthesize && {
+          "inputSnapshot.captionRevision": { $type: "object" },
+        }),
         ownerId: { $nin: active.map((row) => row.ownerId) },
         deadlineAt: { $gt: now },
         $or: [
@@ -193,20 +201,8 @@ async function readSpeech(
   stage: SpeechStage,
 ): Promise<Speech> {
   if (!stage.result) throw new RenderFailure("PROVIDER_OUTCOME_UNKNOWN", true);
-  const chunks: Uint8Array[] = [];
   try {
-    await readVerifiedMedia(
-      storage,
-      {
-        ...stage.result,
-        objectKey: stage.objectKey,
-        contentType: "application/json",
-      },
-      (chunk) => chunks.push(chunk),
-    );
-    return speechSchema.parse(
-      JSON.parse(Buffer.concat(chunks).toString("utf8")),
-    );
+    return await readSpeechObject(storage, stage);
   } catch {
     throw new RenderFailure(
       stage.state === "stored"
@@ -226,8 +222,8 @@ async function sceneSpeech(
   signal: AbortSignal,
 ) {
   const text = spokenNarration(scene).text;
-  const key = assetId(`speech/${job._id}/${scene.id}`);
-  const fingerprint = hash(JSON.stringify([job.inputHash, scene.id, text]));
+  const key = speechAssetId(job._id, scene.id);
+  const fingerprint = speechFingerprint(job.inputHash, scene.id, text);
   const stage: SpeechStage = {
     ...base("speech", job.ownerId, new Date()),
     ...scopeOf(job),
@@ -266,6 +262,8 @@ async function sceneSpeech(
     return recovered;
   }
   signal.throwIfAborted();
+  if (!dependencies.synthesize)
+    throw new RenderFailure("RENDERER_NOT_CONNECTED", true);
   let speech: Speech;
   try {
     speech = speechSchema.parse(
@@ -393,7 +391,13 @@ async function promote(
       { session },
     );
     await renderOutputs(db).insertOne(output, { session });
-    await materializeVideo(db, job, output, session, true);
+    await materializeVideo(
+      db,
+      job,
+      output,
+      session,
+      !job.inputSnapshot.captionRevision,
+    );
     const finished = await jobs(db).updateOne(
       leaseFilter(job),
       {
@@ -407,6 +411,65 @@ async function promote(
   });
 }
 
+async function renderRevisionScenes(
+  db: Db,
+  job: GenerationJob,
+  storage: MediaStore,
+  signal: AbortSignal,
+) {
+  const revision = job.inputSnapshot.captionRevision;
+  if (!revision) throw new RenderFailure("INPUT_INVALID");
+  const prepared: { scene: RenderScene; groups: CaptionGroup[] }[] = [];
+  for (const [index, scene] of job.inputSnapshot.plan.scenes.entries()) {
+    signal.throwIfAborted();
+    const { timed, bytes, stage } = await savedScene(
+      db,
+      storage,
+      scopeOf(job),
+      revision.speechSourceJobId,
+      job.inputSnapshot,
+      scene,
+      index,
+    ).catch((error: unknown) => {
+      throw error instanceof HttpError &&
+        error.code === "SPEECH_RECOVERY_REQUIRED"
+        ? new RenderFailure("SPEECH_RECOVERY_REQUIRED", true)
+        : new RenderFailure("SPEECH_TIMING_INVALID");
+    });
+    await fenced(db, job, (session) =>
+      journal(db).updateOne(
+        { jobId: job._id, sceneId: scene.id },
+        {
+          $setOnInsert: {
+            ...stage,
+            ...base("speech", job.ownerId, new Date()),
+            _id: `speech_${speechAssetId(job._id, scene.id).slice(4)}`,
+            jobId: job._id,
+          },
+        },
+        { session, upsert: true },
+      ),
+    );
+    prepared.push({
+      scene: { ...timed, bytes },
+      groups: groupsForScene(timed, stage.fingerprint),
+    });
+  }
+  const overrides = new Map(
+    validateOverrides(
+      prepared.flatMap((row) => row.groups),
+      revision.overrides,
+    ).map((override) => [captionKey(override), override.displayText]),
+  );
+  return prepared.map(({ scene, groups }) => ({
+    ...scene,
+    captions: scene.captions.map((caption, index) => ({
+      ...caption,
+      text: overrides.get(captionKey(groups[index])) ?? caption.text,
+    })),
+  }));
+}
+
 export async function processRender(
   db: Db,
   dependencies: RenderDependencies,
@@ -414,7 +477,7 @@ export async function processRender(
   id?: string,
 ) {
   signal.throwIfAborted();
-  const job = await claimRender(db, id);
+  const job = await claimRender(db, Boolean(dependencies.synthesize), id);
   if (!job) return false;
   const operation = new AbortController();
   const deadline = AbortSignal.timeout(
@@ -443,8 +506,14 @@ export async function processRender(
     if (!config || !validSnapshot(job))
       throw new RenderFailure("INPUT_INVALID");
     await changeStage(db, job, "speech");
-    const scenes: RenderScene[] = [];
-    for (const [index, scene] of job.inputSnapshot.plan.scenes.entries()) {
+    const revision = job.inputSnapshot.captionRevision;
+    const scenes: RenderScene[] = revision
+      ? await renderRevisionScenes(db, job, dependencies.storage, abort)
+      : [];
+    for (const [index, scene] of (revision
+      ? []
+      : job.inputSnapshot.plan.scenes
+    ).entries()) {
       abort.throwIfAborted();
       const speech = await sceneSpeech(
         db,
@@ -471,7 +540,13 @@ export async function processRender(
     if (duration < 60 || duration > 90)
       throw new RenderFailure("SPEECH_TIMING_INVALID");
     await changeStage(db, job, "rendering");
-    const output = await dependencies.render(scenes, config, abort);
+    const output = await dependencies.render(
+      scenes,
+      revision
+        ? { ...config, rendererVersion: revision.rendererVersion }
+        : config,
+      abort,
+    );
     if (
       output.durationSeconds < 60 ||
       output.durationSeconds > 90 ||

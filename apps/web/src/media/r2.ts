@@ -1,5 +1,5 @@
 import "server-only";
-import { Readable } from "node:stream";
+import { addAbortSignal, Readable } from "node:stream";
 import {
   GetObjectCommand,
   PutObjectCommand,
@@ -57,12 +57,13 @@ export function createR2MediaStore(
         if (httpStatus(error) !== 412) throw error;
       }
     },
-    async read(key) {
+    async read(key, signal) {
       try {
+        const timeout = AbortSignal.timeout(15_000);
         const object = await client.send(
           new GetObjectCommand({ Bucket: bucket, Key: key }),
           {
-            abortSignal: AbortSignal.timeout(15_000),
+            abortSignal: signal ? AbortSignal.any([signal, timeout]) : timeout,
           },
         );
         if (!(object.Body instanceof Readable))
@@ -71,7 +72,7 @@ export function createR2MediaStore(
           bytes: object.ContentLength ?? 0,
           contentType: object.ContentType ?? "",
           sha256: object.Metadata?.sha256 ?? "",
-          body: timedStream(object.Body),
+          body: timedStream(object.Body, signal),
         };
       } catch (error) {
         if (httpStatus(error) === 404) return null;
@@ -86,7 +87,11 @@ function httpStatus(error: unknown) {
     ?.$metadata?.httpStatusCode;
 }
 
-async function* timedStream(body: Readable): AsyncIterable<Uint8Array> {
+async function* timedStream(
+  body: Readable,
+  signal?: AbortSignal,
+): AsyncIterable<Uint8Array> {
+  if (signal) addAbortSignal(signal, body);
   const timeout = setTimeout(
     () => body.destroy(new Error("The object read timed out.")),
     60_000,

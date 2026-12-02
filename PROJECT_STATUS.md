@@ -6,7 +6,7 @@ This file tracks implementation and verification in videxplain ai. The feature I
 
 ## Current checkpoint
 
-**F01–F15 are done locally. F16 video and caption revisions is next.** A local Remotion render produced a verified MP4 and VTT, and Chrome passed private playback, version review, approval recovery, and export. Atlas is verified through migration 012 with rendering disabled. Migrations 013–014, the media gateway deployment, live speech and R2 verification, and hosted execution remain pending.
+**F01–F17 are done locally.** Settings passed browser and integration checks. The next milestone is a live video workflow check before F18 Instagram account connection. Atlas is verified through migration 012 with rendering disabled. Migrations 013–014, media gateway deployment, live R2 and speech verification, and hosted execution remain pending.
 
 ## How this document is maintained
 
@@ -35,8 +35,8 @@ This file tracks implementation and verification in videxplain ai. The feature I
 | F13 | Generation jobs and orchestration | Done locally | Verified Inngest cron and event delivery, same-key replay, progress, cancellation, and the shared project slot. [F13 verification](#f13-verification) |
 | F14 | Video rendering | Done locally | Verified approved input, measured narration timing, 1080×1920 export, and atomic promotion of MP4 and captions. Hosted execution is pending. [F14 verification](#f14-verification) |
 | F15 | Video review and export | Done locally | Verified private playback, version selection, exact approval and recovery, and MP4 and VTT download. [F15 verification](#f15-verification) |
-| F16 | Video and caption revisions | Planned | Rerender caption edits, route narration changes through the storyboard, and preserve earlier versions. |
-| F17 | Personal preferences | Planned | Persist timezone and default voice for future projects and verify existing project settings. |
+| F16 | Video and caption revisions | Done locally | Verified saved narration reuse, display-only edits, immutable revisions, and command recovery. [F16 verification](#f16-verification) |
+| F17 | Personal preferences | Done locally | Verified preference persistence, save recovery, and the voice snapshot for new projects. [F17 verification](#f17-verification) |
 | F18 | Instagram account connection | Planned | Test the authorization callback, eligibility, reconnection, disconnection, and account isolation. |
 | F19 | Immediate Instagram publishing | Planned | Verify the approved asset, destination, and caption, then confirm delivery or reconcile an uncertain result. |
 | F20 | Instagram scheduling | Planned | Verify timezone and DST handling, dispatch windows, replacement, cancellation, and reconnection races. |
@@ -313,6 +313,38 @@ The Preview & Review screen streams the private MP4 and lets creators browse ver
 
 **Remaining work.** Deploy the private media gateway and verify playback against live R2. [Gateway configuration](apps/media-gateway/wrangler.example.toml)
 
+## F16 implementation record
+
+Preview & Review includes a caption editor and **Render again**. Caption drafts survive a reload in the same tab. Confirmation queues an immutable new version with its own approval. The storyboard link handles changes to spoken words or visuals. [Caption editor](apps/web/components/caption-editor.tsx) · [Revision API](apps/web/src/videos/http.ts)
+
+The worker reconstructs captions from verified saved narration and preserves cue timing. It stops when an expected narration object is missing or damaged. The renderer measures captions in the bundled font and fits up to two lines. The existing migration 014 schema supports revision lineage and the same generation timeline. [Saved narration verification](apps/web/src/render/saved-speech.ts) · [Caption layout](apps/web/src/render/caption-layout.ts)
+
+### F16 verification
+
+| Check | Evidence | Result |
+| --- | --- | --- |
+| Render and revision integration | `npm run render:test` with disposable MongoDB, synthetic audio, and fixture storage | Passed legacy input compatibility, Unicode spans, display-only edits, invalid spans, same-key replay, narration reuse, missing-object handling, and preservation of selection and approval. |
+| Caption layout | Real Remotion render at 1080×1920 with synthetic audio | Passed measured caption fitting. The layout unit check also rejected oversized text. |
+| Caption editor and API | Chrome at 390 and 1440 pixels with the production app, disposable MongoDB, and fixture object reads | Passed caption GET and PATCH, same-tab draft recovery, same-key recovery after a lost response, job completion, version lineage, and responsive layout. |
+| Production build and regression | `npm run check`, `npm run build`, `npm run db:test`, `npm run media:test`, and `npm run auth:test` | Passed on Node.js 24.22.3. |
+
+**Remaining work.** Verify the configured R2 and hosted rendering path once activated. [Caption revision setup](README.md#caption-revisions)
+
+## F17 implementation record
+
+Settings lets an admitted creator save a personal timezone and a default voice for future projects. The timezone is available to the later scheduling workflow. Project creation copies the saved voice into the new draft. Existing drafts keep their saved voices. The page includes the Daniel test voice preview and signed-in account details. [Settings page](apps/web/app/settings/page.tsx) · [Preferences API](apps/web/app/api/preferences/route.ts)
+
+Saves use an owner-scoped revision check. Settings keeps the exact unconfirmed save in the tab and asks the creator to compare when a saved revision changes. The existing foundation schema and unique owner index support the feature. [Preferences repository](apps/web/src/preferences/repository.ts) · [Save and recovery](apps/web/components/preferences-form.tsx)
+
+### F17 verification
+
+| Check | Evidence | Result |
+| --- | --- | --- |
+| Production build | `npm run check` and `npm run build` | Passed on Node.js 24.22.3. |
+| Preferences and project creation | `npm run db:test` and `npm run auth:test` against disposable MongoDB | Passed virtual defaults, owner isolation, timezone validation, concurrent first saves, stale saves, sign-in persistence, and new project voice snapshots. |
+| Configured Atlas permissions | Read-only verification of the foundation schema and the runtime account’s preferences privileges | Passed. The runtime account has find, insert, and update permission. |
+| Settings browser workflow | Chrome at 390 and 1440 pixels with the production app and fixture voice playback | Passed dashboard navigation, preview, save, reload recovery, concurrent-edit comparison, sign-out warning, and sign-in persistence. |
+
 ## Earlier evidence
 
 The imported specifications and implementation addenda provide design and historical context. This checkout contains the pipeline directory structure. Earlier narrated outputs, rendering recovery, and prototype checks are recorded separately. [Prototype status](PROTOTYPE_STATUS.md) · [Project documents](README.md#project-documents)
@@ -344,3 +376,5 @@ The desktop and mobile Stitch screens are the design reference for future UI sli
 | 2026-12-01 | F13 | Added durable generation jobs, the review panel, and Inngest dispatch. Applied migration 012 to the development database | [F13 verification](#f13-verification) |
 | 2026-12-02 | F14 | Added local rendering, speech request journaling, verified MP4 and VTT promotion, and the Generation Timeline | [F14 verification](#f14-verification) |
 | 2026-12-02 | F15 | Added immutable video versions, Preview & Review, exact approvals, selection, and private export | [F15 verification](#f15-verification) |
+| 2026-12-02 | F16 | Added caption editing, render-again commands, and immutable revisions that reuse verified narration | [F16 verification](#f16-verification) |
+| 2026-12-02 | F17 | Added personal settings, revision-checked saves, and reload recovery using the existing preferences schema | [F17 verification](#f17-verification) |

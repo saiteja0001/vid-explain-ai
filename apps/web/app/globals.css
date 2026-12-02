@@ -600,6 +600,38 @@ h1 {
 .studio-card {
   padding: clamp(1rem, 2vw, 1.5rem);
 }
+.preferences-layout {
+  display: grid;
+  gap: 1rem;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+}
+.preferences-fields,
+.preferences-fields label {
+  display: grid;
+  gap: 0.5rem;
+}
+.preferences-fields input,
+.preferences-fields select {
+  width: 100%;
+  padding: 0.5rem 0.65rem;
+  font: inherit;
+  color: inherit;
+  border: 1px solid var(--border);
+  border-radius: 0.6rem;
+  background: var(--surface-low);
+}
+.preferences-fields p {
+  margin-block: 0 0.6rem;
+}
+.preferences-fields audio {
+  max-width: 100%;
+}
+@media (min-width: 760px) {
+  .preferences-layout {
+    grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+  }
+}
 .studio-card h2,
 .idea-panel h2,
 .landing-workflow h2 {
@@ -726,6 +758,23 @@ h1 {
 .video-version-time {
   font-size: 0.8rem;
   font-weight: 450;
+}
+.caption-editor-list {
+  display: grid;
+  gap: 0.55rem;
+  max-height: 24rem;
+  overflow: auto;
+  list-style: none;
+  padding: 0 0.35rem 0 0;
+}
+.caption-editor-list label {
+  display: grid;
+  gap: 0.25rem;
+}
+.caption-editor-list input {
+  width: 100%;
+  padding: 0.5rem 0.65rem;
+  font: inherit;
 }
 @media (max-width: 720px) {
   .video-review-layout {
@@ -880,6 +929,13 @@ h1 {
 }
 
 @media (min-width: 62rem) {
+  .dashboard-settings-link {
+    display: none;
+  }
+  .workspace-rail .rail-link[aria-current="page"] {
+    background: var(--surface);
+    font-weight: 750;
+  }
   .workspace-shell {
     display: grid;
     grid-template-columns: 15rem minmax(0, 1fr);

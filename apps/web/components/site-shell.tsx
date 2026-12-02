@@ -7,11 +7,13 @@ export function SiteShell({
   navigation,
   fullNavigation,
   workspace,
+  current,
 }: {
   children: ReactNode;
   navigation?: ReactNode;
   fullNavigation?: boolean;
   workspace?: boolean;
+  current?: "settings";
 }) {
   const brand = (
     <>
@@ -29,6 +31,13 @@ export function SiteShell({
           <nav aria-label="Workspace">
             <a className="rail-link" href="/dashboard">
               Dashboard
+            </a>
+            <a
+              className="rail-link"
+              href="/settings"
+              aria-current={current === "settings" ? "page" : undefined}
+            >
+              Settings
             </a>
           </nav>
         </aside>

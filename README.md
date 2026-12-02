@@ -88,6 +88,18 @@ Open **Review video** to load the private MP4, browse versions, save a selection
 
 `npm run render:test` uses a disposable `MONGODB_TEST_URI` and a synthetic 21-second MP3 supplied through `RENDER_TEST_MP3`. It runs the local Remotion child and uses fixture speech and in-memory object storage. [Remotion rendering API](https://www.remotion.dev/docs/renderer/render-media) · [ElevenLabs timing API](https://elevenlabs.io/docs/api-reference/text-to-speech/convert-with-timestamps)
 
+### Caption revisions
+
+Open **Edit captions** on a completed video to change capitalization and spacing. The tab retains edits across a reload. **Save caption revision** queues a new version after confirmation. **Render again** retains the version’s caption changes. Use the storyboard link for changes to spoken words or visuals.
+
+The app verifies saved narration using its private R2 credentials. The worker can process caption revisions with rendering enabled and an ElevenLabs key absent. A revision preserves the selected video and earlier approvals. Review and approve the newly rendered version separately. Existing migration 014 supports this workflow.
+
+## Personal preferences
+
+Open **Settings** from the dashboard to choose a timezone and the default voice for future projects. Select **Save settings** to apply changes. The timezone is saved for the scheduling workflow, and existing projects keep the voice already saved in their drafts. The **Load Daniel voice preview** control uses the existing voice sample.
+
+If a save loses its response, **Recover save** retries the original request. When another tab already changed the saved revision, compare both versions and choose what to keep before saving again. The app uses the existing `preferences` collection and runtime read/write permissions.
+
 ## Application structure
 
 - `apps/web/app/` holds Next.js pages, API route handlers, and the Stitch design tokens.

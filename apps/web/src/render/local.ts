@@ -14,7 +14,7 @@ import { maxMediaBytes } from "../media/protocol.ts";
 import type { Render } from "./worker.ts";
 
 export function localRender(browserExecutable?: string): Render {
-  return async (scenes, _config, signal) => {
+  return async (scenes, config, signal) => {
     signal.throwIfAborted();
     const directory = await mkdtemp(join(tmpdir(), "videxplain-render-"));
     try {
@@ -30,7 +30,10 @@ export function localRender(browserExecutable?: string): Render {
       );
       await writeFile(
         join(directory, "timeline.json"),
-        JSON.stringify(timeline),
+        JSON.stringify({
+          scenes: timeline,
+          rendererVersion: config.rendererVersion,
+        }),
       );
       signal.throwIfAborted();
       const env: NodeJS.ProcessEnv = { NODE_ENV: "production" };

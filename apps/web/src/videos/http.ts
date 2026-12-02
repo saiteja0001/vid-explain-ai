@@ -1,6 +1,7 @@
 import "server-only";
 import { z } from "zod";
 import { HttpError, readJson } from "../http";
+import { createR2MediaStore } from "../media/r2";
 import { commandKey } from "../projects/contracts";
 import {
   emptyQuery,
@@ -8,9 +9,11 @@ import {
   routeId,
   validate,
 } from "../projects/http";
+import { overridesSchema } from "../render/captions";
 import { videoIdPattern } from "./contracts";
 import { ensureVideoSchema } from "./migration";
 import { listVideos, readVideo, reviewVideo } from "./repository";
+import { readCaptionReview, reviseVideo } from "./revisions";
 
 type Route = { params: Promise<{ id: string }> };
 const id = z.string().regex(videoIdPattern);
@@ -104,3 +107,54 @@ export const approveVideoVersion = (request: Request, route: Route) =>
   command(request, route, "approve");
 export const selectVideoVersion = (request: Request, route: Route) =>
   command(request, route, "select");
+
+const regenerate = z.strictObject({ expectedRenderSpecHash: hash });
+const reviseCaptions = regenerate.extend({ overrides: overridesSchema });
+export function getVideoCaptions(request: Request, route: Route) {
+  return projectResponse(request, async ({ db, owner, headers, requestId }) => {
+    emptyQuery(request);
+    const version = await videoId(route);
+    await ensureVideoSchema(db);
+    const data = await readCaptionReview(
+      db,
+      owner,
+      version,
+      createR2MediaStore,
+      request.signal,
+    );
+    return Response.json({ data, meta: { requestId } }, { headers });
+  });
+}
+
+function revision(request: Request, route: Route, captions: boolean) {
+  return projectResponse(request, async ({ db, owner, headers, requestId }) => {
+    emptyQuery(request);
+    const version = await videoId(route);
+    const key = validate(commandKey, request.headers.get("Idempotency-Key"));
+    const body = await readJson(request);
+    const input = captions
+      ? validate(reviseCaptions, body)
+      : validate(regenerate, body);
+    await ensureVideoSchema(db);
+    const { data, replayed } = await reviseVideo(
+      db,
+      owner,
+      version,
+      key,
+      input,
+      createR2MediaStore,
+      process.env.VIDEO_RENDER_MODE === "local",
+      request.signal,
+    );
+    if (replayed) headers.set("Idempotency-Replayed", "true");
+    return Response.json(
+      { data, meta: { requestId } },
+      { headers, status: 202 },
+    );
+  });
+}
+
+export const patchVideoCaptions = (request: Request, route: Route) =>
+  revision(request, route, true);
+export const regenerateVideoVersion = (request: Request, route: Route) =>
+  revision(request, route, false);

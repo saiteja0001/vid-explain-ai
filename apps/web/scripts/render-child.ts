@@ -9,7 +9,7 @@ import {
 } from "@remotion/renderer";
 import { FilePathSource, Input, MP4 } from "mediabunny";
 import { renderSettings } from "../src/render/config.ts";
-import type { TimedScene } from "../src/render/timing.ts";
+import type { VideoCompositionProps } from "../src/render/composition.tsx";
 
 const dir = process.argv[2];
 const browserExecutable = process.argv[3];
@@ -22,10 +22,9 @@ process.stdin.once("end", () => {
 });
 process.stdin.resume();
 
-const scenes = JSON.parse(
+const inputProps = JSON.parse(
   await readFile(join(dir, "timeline.json"), "utf8"),
-) as TimedScene[];
-const inputProps = { scenes };
+) as VideoCompositionProps;
 const serveUrl = await bundle({
   entryPoint: fileURLToPath(
     new URL("../src/render/composition.tsx", import.meta.url),

@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 export const renderSettings = {
-  rendererVersion: "plan-v2-1",
+  rendererVersion: "plan-v2-2",
   model: "eleven_multilingual_v2",
   outputFormat: "mp3_44100_128",
   width: 1080,
@@ -10,7 +10,7 @@ export const renderSettings = {
 } as const;
 
 export const renderConfigSchema = z.strictObject({
-  rendererVersion: z.literal(renderSettings.rendererVersion),
+  rendererVersion: z.enum(["plan-v2-1", "plan-v2-2"]),
   model: z.literal(renderSettings.model),
   outputFormat: z.literal(renderSettings.outputFormat),
   width: z.literal(renderSettings.width),

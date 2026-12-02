@@ -20,14 +20,13 @@ const client = createDatabaseClient(config);
 const db = client.db(config.database);
 try {
   const credential = process.env.ELEVENLABS_API_KEY?.trim();
-  if (!readRenderConfig() || !credential)
-    throw new Error("Enable local rendering and configure an ElevenLabs key.");
+  if (!readRenderConfig()) throw new Error("Enable local rendering.");
   const storage = createR2MediaStore();
   await verifyRenderSchema(db);
   await verifyVideoSchema(db);
   const dependencies = {
     storage,
-    synthesize: elevenLabsSpeech(credential),
+    synthesize: credential ? elevenLabsSpeech(credential) : undefined,
     render: localRender(process.env.RENDER_BROWSER_EXECUTABLE),
   };
   console.log("Local video renderer is ready.");

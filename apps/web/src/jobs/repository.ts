@@ -2,6 +2,11 @@ import type { ClientSession, Db } from "mongodb";
 import { HttpError } from "../http.ts";
 import { base, hash, loadDraft } from "../projects/repository.ts";
 import {
+  type CaptionRevision,
+  captionRevisionSchema,
+  revisionIdentity,
+} from "../render/captions.ts";
+import {
   type RenderConfig,
   renderConfigIdentity,
   renderConfigSchema,
@@ -26,12 +31,13 @@ import {
 
 type Scope = { ownerId: string; projectId: string };
 type Base = ReturnType<typeof base> & Scope;
-type Snapshot = Idea & {
+export type Snapshot = Idea & {
   plan: Plan;
   contentHash: string;
   storyHash: string;
   canonicalizationVersion: 1;
   renderConfig?: RenderConfig;
+  captionRevision?: CaptionRevision;
 };
 export type GenerationJob = Base & {
   storyboardId: string;
@@ -122,11 +128,16 @@ export function snapshotHash(value: Snapshot) {
       value.notes,
       value.voicePreset,
       ...(value.renderConfig ? [renderConfigIdentity(value.renderConfig)] : []),
+      ...(value.captionRevision
+        ? [revisionIdentity(value.captionRevision)]
+        : []),
     ]),
   );
 }
 
-export function validSnapshot(job: GenerationJob) {
+export function validSnapshot(
+  job: Pick<GenerationJob, "inputHash" | "inputSnapshot">,
+) {
   try {
     const snapshot = job.inputSnapshot;
     const plan = validatePlan(snapshot.plan, snapshot).plan;
@@ -134,6 +145,12 @@ export function validSnapshot(job: GenerationJob) {
     if (
       snapshot.renderConfig !== undefined &&
       !renderConfigSchema.safeParse(snapshot.renderConfig).success
+    )
+      return false;
+    if (
+      snapshot.captionRevision !== undefined &&
+      (!snapshot.renderConfig ||
+        !captionRevisionSchema.safeParse(snapshot.captionRevision).success)
     )
       return false;
     const hashes = storyboardHashes(plan);
@@ -208,15 +225,6 @@ export function queueGeneration(
     ),
     jobId: identity._id,
   };
-  const event: Outbox = {
-    ...base("gout", ownerId, now),
-    ...scope,
-    jobId: identity._id,
-    state: "pending",
-    leaseToken: null,
-    leaseUntil: null,
-    availableAt: now,
-  };
   return transaction(db, async (session) => {
     const loaded = await loadDraft(db, ownerId, projectId, session);
     const prior = await replay(db, receipt, session);
@@ -289,34 +297,106 @@ export function queueGeneration(
       canonicalizationVersion: candidate.canonicalizationVersion,
       ...(renderConfig && { renderConfig }),
     };
-    if (Buffer.byteLength(JSON.stringify(snapshot)) > 128 * 1024)
-      throw new HttpError(
-        422,
-        "INPUT_TOO_LARGE",
-        "This storyboard exceeds the generation input limit.",
-      );
-    await fenceIdleProject(db, loaded, scope, session, identity._id);
-    const row: GenerationJob = {
-      ...identity,
+    return persistQueued(
+      db,
+      loaded,
+      session,
+      receipt,
+      { storyboardId: candidate._id, approvalId: input.approvalId },
+      snapshot,
+    );
+  });
+}
+
+async function persistQueued(
+  db: Db,
+  loaded: Awaited<ReturnType<typeof loadDraft>>,
+  session: ClientSession,
+  receipt: Omit<Command, "response">,
+  source: Pick<GenerationJob, "storyboardId" | "approvalId">,
+  snapshot: Snapshot,
+): Promise<CommandResult> {
+  if (Buffer.byteLength(JSON.stringify(snapshot)) > 128 * 1024)
+    throw new HttpError(
+      422,
+      "INPUT_TOO_LARGE",
+      "This video exceeds the generation input limit.",
+    );
+  const { ownerId, projectId, jobId } = receipt;
+  const scope = { ownerId, projectId };
+  const now = new Date();
+  await fenceIdleProject(db, loaded, scope, session, jobId);
+  const row: GenerationJob = {
+    ...scope,
+    _id: jobId,
+    schemaVersion: 1,
+    createdAt: now,
+    updatedAt: now,
+    ...source,
+    inputSnapshot: snapshot,
+    inputHash: snapshotHash(snapshot),
+    state: "queued",
+    stage: "queued",
+    revision: 1,
+    attempt: 0,
+    fence: 0,
+    leaseUntil: null,
+    deadlineAt: new Date(now.getTime() + deadlineMs),
+    errorCode: null,
+  };
+  const data = jobView(row);
+  await jobs(db).insertOne(row, { session });
+  await commands(db).insertOne({ ...receipt, response: data }, { session });
+  await outbox(db).insertOne(
+    {
+      ...base("gout", ownerId, now),
       ...scope,
-      storyboardId: candidate._id,
-      approvalId: input.approvalId,
-      inputSnapshot: snapshot,
-      inputHash: snapshotHash(snapshot),
-      state: "queued",
-      stage: "queued",
-      revision: 1,
-      attempt: 0,
-      fence: 0,
+      jobId,
+      state: "pending",
+      leaseToken: null,
       leaseUntil: null,
-      deadlineAt: new Date(now.getTime() + deadlineMs),
-      errorCode: null,
-    };
-    const data = jobView(row);
-    await jobs(db).insertOne(row, { session });
-    await commands(db).insertOne({ ...receipt, response: data }, { session });
-    await outbox(db).insertOne(event, { session });
-    return { data, replayed: false };
+      availableAt: now,
+    },
+    { session },
+  );
+  return { data, replayed: false };
+}
+
+export async function queueVideoRevision(
+  db: Db,
+  scope: Scope,
+  source: Pick<GenerationJob, "storyboardId" | "approvalId">,
+  identity: {
+    videoId: string;
+    action: "captions" | "regenerate";
+    key: string;
+    body: unknown;
+  },
+  prepare: () => Promise<Snapshot>,
+) {
+  const { ownerId, projectId } = scope;
+  const receipt = {
+    ...base("gcmd", ownerId, new Date()),
+    ...scope,
+    route: "enqueue" as const,
+    keyHash: hash(
+      `video-revision\0${JSON.stringify([identity.videoId, identity.action, identity.key])}`,
+    ),
+    requestHash: hash(JSON.stringify(identity.body)),
+    jobId: base("job", ownerId, new Date())._id,
+  };
+  const previous = await transaction(db, async (session) => {
+    await assertParent(db, scope, session);
+    return replay(db, receipt, session);
+  });
+  if (previous) return previous;
+  const snapshot = await prepare();
+  return transaction(db, async (session) => {
+    const loaded = await loadDraft(db, ownerId, projectId, session);
+    return (
+      (await replay(db, receipt, session)) ??
+      (await persistQueued(db, loaded, session, receipt, source, snapshot))
+    );
   });
 }
 

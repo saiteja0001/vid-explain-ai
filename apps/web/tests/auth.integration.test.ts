@@ -333,6 +333,119 @@ test("invite-only accounts, private sessions, throttling and revocation", async 
     assert.ok(firstPage.includes(email) && !firstPage.includes(otherEmail));
     assert.ok(secondPage.includes(otherEmail) && !secondPage.includes(email));
 
+    const preferenceRequest = (
+      cookie: string,
+      fields?: unknown,
+      requestOrigin = origin,
+    ) =>
+      request("/api/preferences", {
+        method: fields === undefined ? "GET" : "PATCH",
+        headers: {
+          Cookie: cookie,
+          Origin: requestOrigin,
+          "Content-Type": "application/json",
+        },
+        ...(fields !== undefined && { body: JSON.stringify(fields) }),
+      });
+    const currentPreferences = async (cookie: string) => {
+      const response = await preferenceRequest(cookie);
+      assert.equal(response.status, 200);
+      assert.equal(response.headers.get("cache-control"), "private, no-store");
+      return (await response.json()).data;
+    };
+    const condition = {
+      revision: 0,
+      timezone: "Asia/Kolkata",
+      defaultVoicePreset: "daniel-test",
+    };
+    assert.equal(
+      (await request("/settings")).headers.get("location"),
+      "/sign-in",
+    );
+    assert.equal(
+      (await request("/settings", { headers: { Cookie: firstCookie } })).status,
+      200,
+    );
+    assert.equal((await preferenceRequest("")).status, 401);
+    assert.equal(
+      (
+        await request("/api/preferences?extra=true", {
+          headers: { Cookie: firstCookie },
+        })
+      ).status,
+      400,
+    );
+    assert.deepEqual(await currentPreferences(firstCookie), condition);
+    assert.equal(await db.collection("preferences").countDocuments(), 0);
+    assert.equal(
+      (
+        await preferenceRequest(
+          firstCookie,
+          { expectedRevision: 0, timezone: "UTC" },
+          "https://other.test",
+        )
+      ).status,
+      403,
+    );
+    const numericTimezone = await preferenceRequest(firstCookie, {
+      expectedRevision: 0,
+      timezone: "+05:30",
+    });
+    assert.equal(numericTimezone.status, 422);
+    assert.equal((await numericTimezone.json()).error.code, "INVALID_TIMEZONE");
+    assert.equal(
+      (
+        await preferenceRequest(firstCookie, {
+          expectedRevision: 0,
+          defaultVoicePreset: "removed-voice",
+        })
+      ).status,
+      422,
+    );
+    assert.equal(
+      (
+        await preferenceRequest(firstCookie, {
+          expectedRevision: 0,
+          timezone: "UTC",
+          ownerId: body.data.user.id,
+        })
+      ).status,
+      422,
+    );
+    const competingPreferences = await Promise.all([
+      preferenceRequest(firstCookie, { expectedRevision: 0, timezone: "UTC" }),
+      preferenceRequest(firstCookie, {
+        expectedRevision: 0,
+        timezone: "US/Eastern",
+      }),
+    ]);
+    assert.deepEqual(
+      competingPreferences.map((response) => response.status).sort(),
+      [200, 409],
+    );
+    const committedPreferences = await currentPreferences(firstCookie);
+    assert.equal(committedPreferences.revision, 1);
+    assert.deepEqual(await currentPreferences(secondCookie), condition);
+    const followup = await preferenceRequest(firstCookie, {
+      expectedRevision: 1,
+      timezone: "Europe/Paris",
+    });
+    assert.equal(followup.status, 200);
+    assert.equal(
+      (
+        await preferenceRequest(firstCookie, {
+          expectedRevision: 1,
+          timezone: "Europe/Paris",
+        })
+      ).status,
+      409,
+    );
+    assert.deepEqual(await currentPreferences(firstCookie), {
+      revision: 2,
+      timezone: "Europe/Paris",
+      defaultVoicePreset: "daniel-test",
+    });
+
     function projectRequest(
       path: string,
       method = "GET",
@@ -1954,6 +2067,47 @@ test("invite-only accounts, private sessions, throttling and revocation", async 
     assert.equal(audio.headers.get("Cache-Control"), "private, no-store");
     const audioBytes = new Uint8Array(await audio.arrayBuffer());
     assert.deepEqual([...audioBytes.slice(0, 4)], [0xff, 0xfb, 0x90, 0x04]);
+    const preferenceOwner = (await (await sessionView(secondCookie)).json())
+      .data.user.id;
+    const preferenceTime = new Date();
+    await db
+      .collection<{ _id: string } & import("mongodb").Document>("preferences")
+      .insertOne({
+        _id: `pref_${randomBytes(16).toString("hex")}`,
+        ownerId: preferenceOwner,
+        schemaVersion: 1,
+        createdAt: preferenceTime,
+        updatedAt: preferenceTime,
+        revision: 1,
+        timezone: "Asia/Kolkata",
+        defaultVoicePreset: "legacy-fixture",
+      });
+    const projectForPreferences = async (title: string) => {
+      const response = await projectRequest(
+        "",
+        "POST",
+        secondCookie,
+        { title },
+        randomBytes(16).toString("hex"),
+      );
+      assert.equal(response.status, 201);
+      return (await response.json()).data.id as string;
+    };
+    const beforePreferenceSave = await projectForPreferences(
+      "Previous preferences",
+    );
+    const preferencesUpdated = await preferenceRequest(secondCookie, {
+      expectedRevision: 1,
+      defaultVoicePreset: "daniel-test",
+      timezone: "UTC",
+    });
+    assert.equal(preferencesUpdated.status, 200);
+    const afterPreferenceSave = await projectForPreferences("New preferences");
+    const draftVoice = async (id: string) =>
+      (await (await projectRequest(`/${id}/draft`, "GET", secondCookie)).json())
+        .data.voicePreset;
+    assert.equal(await draftVoice(beforePreferenceSave), "legacy-fixture");
+    assert.equal(await draftVoice(afterPreferenceSave), "daniel-test");
     assert.equal(
       (
         await projectRequest(
@@ -2007,6 +2161,11 @@ test("invite-only accounts, private sessions, throttling and revocation", async 
     const relogin = await login(otherEmail);
     assert.equal(relogin.status, 200);
     const expiredCookie = cookieHeader(relogin);
+    assert.deepEqual(await currentPreferences(expiredCookie), {
+      revision: 2,
+      timezone: "UTC",
+      defaultVoicePreset: "daniel-test",
+    });
     await db
       .collection("session")
       .updateMany({}, { $set: { expiresAt: new Date(0) } });

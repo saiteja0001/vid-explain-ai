@@ -13,7 +13,20 @@ export default async function DashboardPage() {
   if (session.status !== "active") redirect("/sign-in");
 
   return (
-    <SiteShell workspace navigation={<SignOutButton />}>
+    <SiteShell
+      workspace
+      navigation={
+        <div className="workspace-actions">
+          <a
+            className="navigation-link dashboard-settings-link"
+            href="/settings"
+          >
+            Settings
+          </a>
+          <SignOutButton />
+        </div>
+      }
+    >
       <section className="content-state studio-page">
         <div className="studio-heading dashboard-welcome">
           <h1>Ready to explain something clearly?</h1>

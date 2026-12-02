@@ -7,6 +7,7 @@ import {
   type JobView,
   jobIdPattern,
 } from "@/src/jobs/contracts";
+import { videoIdForJob } from "@/src/videos/contracts";
 import { projectApi } from "./project-api";
 import {
   useVersionCommand,
@@ -114,11 +115,15 @@ function Cancel({
 export function GenerationPanel({
   owner,
   input,
+  jobId,
   renderingEnabled = false,
+  statusOnly = false,
 }: {
   owner: Owner;
   input: GenerationInput | null;
+  jobId?: string;
   renderingEnabled?: boolean;
+  statusOnly?: boolean;
 }) {
   const [job, setJob] = useState<JobView | null>(null);
   const [refresh, setRefresh] = useState(0);
@@ -151,6 +156,9 @@ export function GenerationPanel({
     (data, body): data is JobView =>
       isJob(data) && data.storyboardId === body.storyboardId,
   );
+  const statusUrl = jobId
+    ? `/api/jobs/${jobId}`
+    : `/api/projects/${owner.projectId}/generations`;
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: A completed command restarts polling immediately.
   useEffect(() => {
@@ -167,10 +175,9 @@ export function GenerationPanel({
       reading = true;
       let nextDelay: number | undefined;
       try {
-        const { data } = await projectApi<{ data: JobView | null }>(
-          `/api/projects/${owner.projectId}/generations`,
-          { signal: stop.signal },
-        );
+        const { data } = await projectApi<{ data: JobView | null }>(statusUrl, {
+          signal: stop.signal,
+        });
         if (stop.signal.aborted) return;
         setJob(data);
         setReadError(false);
@@ -205,7 +212,7 @@ export function GenerationPanel({
       document.removeEventListener("visibilitychange", wake);
       window.removeEventListener("focus", wake);
     };
-  }, [owner.projectId, refresh]);
+  }, [statusUrl, refresh]);
 
   async function submit() {
     setConfirming(false);
@@ -227,7 +234,7 @@ export function GenerationPanel({
   return (
     <section className="studio-card version-panel">
       <h2>{renderingEnabled ? "Generation timeline" : "Prepare generation"}</h2>
-      {!input && (
+      {!statusOnly && !input && (
         <p>Approve a current storyboard version to prepare generation.</p>
       )}
       {job && (
@@ -260,7 +267,11 @@ export function GenerationPanel({
           {job.output && (
             <p>
               {Math.round(job.output.durationSeconds)} seconds ·{" "}
-              <a href={`/projects/${owner.projectId}/video`}>Review video</a>
+              <a
+                href={`/projects/${owner.projectId}/video?version=${videoIdForJob(job.id)}`}
+              >
+                Review video
+              </a>
             </p>
           )}
           {job.storyboardId !== input?.storyboardId && (
@@ -291,8 +302,8 @@ export function GenerationPanel({
       {readError && (
         <p role="status">Generation status could not be loaded. Retrying.</p>
       )}
-      {command.error && <p role="status">{command.error}</p>}
-      {command.command ? (
+      {!statusOnly && command.error && <p role="status">{command.error}</p>}
+      {statusOnly ? null : command.command ? (
         <button
           className="button button-secondary"
           type="button"

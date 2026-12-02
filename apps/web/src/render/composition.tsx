@@ -11,10 +11,20 @@ import {
   useCurrentFrame,
 } from "remotion";
 import { renderSettings } from "./config.ts";
+import type { RenderConfig } from "./config.ts";
+import { fitCaption } from "./caption-layout.ts";
 import { revealOpacity } from "./motion.ts";
 import type { TimedScene } from "./timing.ts";
 
-type Props = { scenes: TimedScene[] };
+type CompositionScene = Omit<TimedScene, "captions"> & {
+  captions: (TimedScene["captions"][number] & {
+    layout?: ReturnType<typeof fitCaption>;
+  })[];
+};
+export type VideoCompositionProps = {
+  scenes: CompositionScene[];
+  rendererVersion: RenderConfig["rendererVersion"];
+};
 const ink = "#143331";
 const teal = "#14635e";
 const card: CSSProperties = {
@@ -25,7 +35,7 @@ const card: CSSProperties = {
   overflowWrap: "anywhere",
 };
 
-function Scene({ scene }: { scene: TimedScene }) {
+function Scene({ scene }: { scene: CompositionScene }) {
   const frame = useCurrentFrame();
   const caption = scene.captions.find(
     ({ start, end }) => frame >= start && frame < end,
@@ -161,20 +171,27 @@ function Scene({ scene }: { scene: TimedScene }) {
             borderRadius: 20,
             background: ink,
             color: "white",
-            fontSize: 43,
+            fontSize: caption.layout?.size ?? 43,
             lineHeight: 1.18,
             fontWeight: 650,
             overflowWrap: "anywhere",
           }}
         >
-          {caption.text}
+          {caption.layout
+            ? caption.layout.lines.map((line, index) => (
+                // biome-ignore lint/suspicious/noArrayIndexKey: Line slots are fixed for this cue.
+                <div key={index} style={{ whiteSpace: "pre" }}>
+                  {line.trimEnd()}
+                </div>
+              ))
+            : caption.text}
         </div>
       )}
     </AbsoluteFill>
   );
 }
 
-function Explainer({ scenes }: Props) {
+function Explainer({ scenes }: VideoCompositionProps) {
   let from = 0;
   return (
     <>
@@ -191,6 +208,34 @@ function Explainer({ scenes }: Props) {
   );
 }
 
+async function captionLayouts(props: VideoCompositionProps) {
+  if (props.rendererVersion !== "plan-v2-2") return props;
+  const text = props.scenes
+    .flatMap((scene) => scene.captions.map((caption) => caption.text))
+    .join("");
+  if (!text) return props;
+  await document.fonts.load('650 40px "DM Sans Variable"', text);
+  const canvas = document.createElement("canvas").getContext("2d");
+  if (!canvas) throw new Error("Caption measurement is unavailable.");
+  return {
+    ...props,
+    scenes: props.scenes.map((scene) => ({
+      ...scene,
+      captions: scene.captions.map((caption) => ({
+        ...caption,
+        layout: fitCaption(
+          caption.text,
+          (line, size) => {
+            canvas.font = `650 ${size}px "DM Sans Variable"`;
+            return canvas.measureText(line).width;
+          },
+          renderSettings.width - 216 - 56,
+        ),
+      })),
+    })),
+  };
+}
+
 function Root() {
   return (
     <Composition
@@ -200,8 +245,14 @@ function Root() {
       fps={renderSettings.fps}
       width={renderSettings.width}
       height={renderSettings.height}
-      defaultProps={{ scenes: [] } as Props}
-      calculateMetadata={({ props }) => ({
+      defaultProps={
+        {
+          scenes: [],
+          rendererVersion: renderSettings.rendererVersion,
+        } as VideoCompositionProps
+      }
+      calculateMetadata={async ({ props }) => ({
+        props: await captionLayouts(props),
         durationInFrames: Math.max(
           1,
           props.scenes.reduce((sum, scene) => sum + scene.frames, 0),
