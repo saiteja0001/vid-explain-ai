@@ -1,12 +1,12 @@
 # videxplain ai project status
 
-Last updated December 2, 2026 (Asia/Kolkata).
+Last updated December 3, 2026 (Asia/Kolkata).
 
 This file tracks implementation and verification in videxplain ai. The feature IDs follow the reference project. [Reference status](https://github.com/akshaymarch7/namaste-video-ai/blob/dfe1883214f5e293658d7bf599bc6824df17931c/PROJECT_STATUS.md)
 
 ## Current checkpoint
 
-**F01–F17 are done locally.** Atlas is verified through migration 014. Cloud Run has the Gemini, ElevenLabs, R2, and Inngest configuration. The signed Cloudflare Worker callback passed. The hosted renderer is configured with zero instances and render mode off. Authorized R2 playback is pending. [Deployment verification](#f22-verification)
+**The hosted F14–F16 acceptance passed.** The development preview produced a narrated MP4 and VTT, served them privately through R2, and produced a caption-only revision using the original narration. Rendering is off and the worker pool is at zero instances. F18 Instagram account connection is the next feature. [Deployment verification](#f22-verification)
 
 ## How this document is maintained
 
@@ -31,17 +31,17 @@ This file tracks implementation and verification in videxplain ai. The feature I
 | F09 | Storyboard generation service | Done | Verify validated candidate persistence, bounded repair, and recovery from generation failures with a Gemini fixture. [F09 verification](#f09-verification) |
 | F10 | Storyboard and narration editor | Done | Verified applying candidates, narration and in-frame text autosave, schematic previews, and desktop and mobile layouts. [F10 verification](#f10-verification) |
 | F11 | Storyboard revisions and approval | Done locally | Verified the revision worker, conversation, comparison and restore, immutable manual versions, and exact-version approval and recovery. [F11 verification](#f11-verification) |
-| F12 | Private media storage and delivery | Done locally | Verified owner-scoped assets, immutable writes, revocable links, and private range delivery with R2 fixtures. [F12 verification](#f12-verification) |
+| F12 | Private media storage and delivery | Done | Verified owner-scoped assets, immutable writes, revocable links, and hosted range delivery from R2. [F12 verification](#f12-verification) |
 | F13 | Generation jobs and orchestration | Done | Verified local job controls, hosted Inngest sync, event delivery, and scheduled queue maintenance. [F13 verification](#f13-verification) |
-| F14 | Video rendering | Done locally | Verified approved input, measured narration timing, 1080×1920 export, and atomic promotion of MP4 and captions. The hosted worker pool is configured and stopped. Hosted execution is pending. [F14 verification](#f14-verification) |
-| F15 | Video review and export | Done locally | Verified private playback, version selection, exact approval and recovery, and MP4 and VTT download. [F15 verification](#f15-verification) |
-| F16 | Video and caption revisions | Done locally | Verified saved narration reuse, display-only edits, immutable revisions, and command recovery. [F16 verification](#f16-verification) |
+| F14 | Video rendering | Done | An approved storyboard rendered on Cloud Run and published a verified 1080×1920 MP4 and captions to R2. [F14 verification](#f14-verification) |
+| F15 | Video review and export | Done | Verified hosted private playback, MP4/VTT downloads, version selection, and exact approval. [F15 verification](#f15-verification) |
+| F16 | Video and caption revisions | Done | Verified a hosted caption revision that reused the original narration, preserved the selected version and approval, and ran without a speech key. [F16 verification](#f16-verification) |
 | F17 | Personal preferences | Done locally | Verified preference persistence, save recovery, and the voice snapshot for new projects. [F17 verification](#f17-verification) |
 | F18 | Instagram account connection | Planned | Test the authorization callback, eligibility, reconnection, disconnection, and account isolation. |
 | F19 | Immediate Instagram publishing | Planned | Verify the approved asset, destination, and caption, then confirm delivery or reconcile an uncertain result. |
 | F20 | Instagram scheduling | Planned | Verify timezone and DST handling, dispatch windows, replacement, cancellation, and reconnection races. |
 | F21 | Cinema homepage and responsive polish | Planned | Review the approved homepage, hero motion, real sample playback, accessibility, and mobile layouts. |
-| F22 | Internal acceptance and deployment | Partial | Cloud Run readiness passed. Complete hosted access and playback, two-user isolation and recovery checks, generation benchmarks, and approved Meta test posts. [F22 verification](#f22-verification) |
+| F22 | Internal acceptance and deployment | Partial | Hosted readiness, playback, and project and media isolation passed. Complete broader two-account acceptance and recovery, generation benchmarks, and approved Meta test posts. [F22 verification](#f22-verification) |
 
 ## Lettered implementation checkpoints
 
@@ -60,7 +60,7 @@ The F00–F22 backlog tracks feature milestones. The lettered checkpoints below 
 | F11b3 | Save edited working copies as immutable versions | Done locally | Verified exact revision and hash checks, immutable manual snapshots, and same-key replay. |
 | F11c1 | Exact storyboard approval API | Done locally | Verified ownership and draft/content hash binding, exact version history, and idempotent approval. |
 | F11c2 | Approval confirmation and recovery UI | Done locally | Verified explicit confirmation and recovery of a committed approval after losing the response and reloading. |
-| F22a | Hosted web preview | Partial | Public sign-in, private project guards, and the signed Worker callback passed. Verify playback of an authorized R2 asset. [F22 verification](#f22-verification) |
+| F22a | Hosted web preview | Done | Public sign-in, private project guards, signed media authorization, and Chrome playback of an authorized R2 asset passed. [F22 verification](#f22-verification) |
 
 ## F01 implementation record
 
@@ -266,7 +266,7 @@ The project media screen lists owner-scoped assets and issues ten-minute preview
 | Configured Atlas database | `npm run db:setup`, `npm run db:check`, and local production preview | Migrations 009–011 applied. Runtime schema verification passed and `/api/readiness` returned HTTP 200. |
 | Local Worker configuration | Wrangler 4.170.0 with the local R2 binding and configured app origin | Started on loopback. An invalid media URL returned HTTP 404 with the expected CORS origin. |
 
-**Remaining work.** Verify playback of an authorized R2 asset through the deployed Worker. [Media setup](README.md#media-gateway-configuration)
+Playback of an authorized R2 asset through the deployed Worker passed under F15. [F15 verification](#f15-verification)
 
 ## F13 implementation record
 
@@ -297,9 +297,10 @@ The Generation Timeline shows narration, rendering, and private file verificatio
 | Speech and upload recovery | Injected an unconfirmed speech response and a caption upload failure | Passed. The job did not resend the unconfirmed speech request. Failed output left the previous ready asset pair and video intact. |
 | Speech-credit confirmation | Reran the worker and review integration with the verified fixture MP4 | Passed. Unconfirmed first and repeat render requests were rejected before enqueue. |
 | Atlas render and review schemas | Applied migrations 013–014 to `videxplain_dev` and verified with runtime credentials | `npm run db:check` passed with render schema checks enabled. A temporary production preview returned HTTP 200 for both `/api/health` and `/api/readiness`. |
-| Provider configuration | R2 bucket head and object list requests, ElevenLabs Daniel voice metadata lookup, and installed Chrome path | Passed. Live synthesis and R2 playback remain pending. |
+| Provider configuration | R2 bucket head and object list requests, ElevenLabs Daniel voice metadata lookup, and installed Chrome path | Passed. |
+| Hosted render | Tagged Cloud Run revision, one renderer instance, ElevenLabs, and R2 | The test produced a 61.7-second, 3,010,991-byte 1080×1920 MP4 with VTT captions. Observed render wait was 182 seconds after the worker update. The speech journal recorded three stages for 834 input characters. |
 
-**Remaining work.** Verify live speech synthesis, private R2 delivery, and hosted rendering capacity. [Rendering setup](README.md#local-video-rendering-and-review)
+Broader hosted render benchmarks are tracked under F22. [Rendering setup](README.md#local-video-rendering-and-review)
 
 ## F15 implementation record
 
@@ -311,9 +312,8 @@ The Preview & Review screen streams the private MP4 and lets creators browse ver
 | --- | --- | --- |
 | Immutable versions and review commands | `npm run render:test` with disposable MongoDB | Passed owner isolation, hash checks, duplicate approval replay, pagination, selection revision checks, and retention of prior approvals. |
 | Private preview and export | Chrome at 390 and 1440 pixels, the rendered fixture MP4, and the loopback media gateway | Passed native playback, saved selection, approval recovery after a lost response and reload, and MP4/VTT attachments. |
+| Hosted private preview and export | Chrome and the deployed Cloudflare Worker with a live R2 asset | Passed browser playback, byte-range delivery, MP4/VTT attachment downloads, and denial for a second invited account. |
 | Regression and build | `npm run check`, `npm run build`, `npm run db:test`, `npm run media:test`, `npm run auth:test`, and `npm audit --omit=dev` | Passed. The production dependency audit reported zero vulnerabilities. |
-
-**Remaining work.** Verify playback of an authorized R2 asset through the deployed media gateway. [Gateway configuration](README.md#media-gateway-configuration)
 
 ## F16 implementation record
 
@@ -329,8 +329,7 @@ The worker reconstructs captions from verified saved narration and preserves cue
 | Caption layout | Real Remotion render at 1080×1920 with synthetic audio | Passed measured caption fitting. The layout unit check also rejected oversized text. |
 | Caption editor and API | Chrome at 390 and 1440 pixels with the production app, disposable MongoDB, and fixture object reads | Passed caption GET and PATCH, same-tab draft recovery, same-key recovery after a lost response, job completion, version lineage, and responsive layout. |
 | Production build and regression | `npm run check`, `npm run build`, `npm run db:test`, `npm run media:test`, and `npm run auth:test` | Passed on Node.js 24.22.3. |
-
-**Remaining work.** Verify the configured R2 and hosted rendering path once activated. [Caption revision setup](README.md#caption-revisions)
+| Hosted caption revision | Cloud Run renderer with the ElevenLabs credential removed | Completed 208 seconds after queueing. It produced a new MP4 and changed VTT. All three saved narration object keys, fingerprints, sizes, and checksums matched the first render. The original stayed selected and approved. |
 
 ## F17 implementation record
 
@@ -362,7 +361,8 @@ The Cloud Run preview uses a pinned Node.js container, a dedicated build account
 | Cloudflare media gateway | `videxplain-media` with a private R2 binding and a signing secret shared with Cloud Run | Worker HTTPS and CORS passed. The deployed Worker submitted a signed callback for an unknown grant. It returned HTTP 404 and recorded a replay nonce in Atlas. |
 | Redirect handling | Local Cloudflare Workerd with a stub authorization endpoint | An HTTP 307 from the app returned HTTP 503 from the Worker. No request reached the redirect target. |
 | Hosted provider configuration | Versioned Secret Manager references for Gemini, ElevenLabs, and the R2 key pair | Cloud Run loaded the references and passed readiness. Gemini model metadata and the ElevenLabs voice lookup passed. A synthetic R2 object was uploaded and removed. The legacy public URL could not retrieve it. |
-| Hosted renderer configuration | Cloud Run worker pool `videxplain-render` | Built and deployed the digest-pinned Chromium image with a dedicated runtime account and versioned secrets. Verified zero instances and `VIDEO_RENDER_MODE=off`. Runtime execution is pending. |
+| Hosted renderer configuration | Cloud Run worker pool `videxplain-render` | The digest-pinned Chromium image completed both acceptance jobs on one instance. The worker returned to zero instances and render mode off with its original secret reference restored. |
+| Hosted test isolation and cleanup | Temporary Cloud Run revision tag and two invited acceptance accounts | The second account could neither open the test project nor obtain a playback grant. The temporary tag was removed, both accounts were disabled, and the public preview stayed available with rendering off. |
 | Hosted Inngest configuration | Cloud Run `/api/inngest` and Inngest Cloud | Versioned event and signing keys are loaded from Secret Manager. Sync registered both functions in the supplied Inngest environment. Unsigned introspection returned HTTP 401, and both function runs completed. |
 
 ## Earlier evidence
@@ -404,3 +404,4 @@ The desktop and mobile Stitch screens are the design reference for future UI sli
 | 2026-12-02 | F22a | Fixed Cloudflare Worker redirect compatibility and verified the hosted signed media callback | [F22 verification](#f22-verification) |
 | 2026-12-02 | F13–F14, F22a | Configured hosted provider secrets and deployed the Chromium render worker pool at zero instances | [F22 verification](#f22-verification) |
 | 2026-12-02 | F13 | Synced hosted Inngest and verified event-driven preflight and scheduled queue maintenance | [F13 verification](#f13-verification) |
+| 2026-12-03 | F12, F14–F16, F22a | Verified one hosted narrated render, private Chrome playback and downloads, and a caption-only revision with reused narration. Restored the render-off deployment. | [F22 verification](#f22-verification) |
