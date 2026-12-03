@@ -126,7 +126,7 @@ export async function serveMedia(
     const nonce = crypto.randomUUID();
     const authorization = await authorizeFetch(`${app}${mediaAuthorizePath}`, {
       method: "POST",
-      redirect: "error",
+      redirect: "manual",
       signal: AbortSignal.timeout(12_000),
       headers: {
         "Content-Type": "application/json",

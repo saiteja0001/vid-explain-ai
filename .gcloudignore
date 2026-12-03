@@ -1,0 +1,14 @@
+.gcloudignore
+.git/
+.gitignore
+.agents/
+.aws/
+.codex/
+#!include:.gitignore
+
+# Keep the Worker source for the Next.js TypeScript check.
+/apps/media-gateway/wrangler.toml
+.env
+.env.*
+*.dev.vars
+*.dev.vars.*

@@ -1,0 +1,20 @@
+FROM node:24.22.3-bookworm-slim
+WORKDIR /app
+ENV NODE_ENV=production VIDEO_RENDER_MODE=off RENDER_BROWSER_EXECUTABLE=/usr/bin/chromium
+
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends ca-certificates chromium \
+    && rm -rf /var/lib/apt/lists/* \
+    && chromium --version
+
+COPY package.json package-lock.json ./
+COPY apps/web/package.json ./apps/web/
+RUN npm ci --omit=dev --no-audit --no-fund
+
+COPY apps/web/scripts ./apps/web/scripts
+COPY apps/web/src ./apps/web/src
+COPY apps/web/tsconfig.json ./apps/web/
+
+WORKDIR /app/apps/web
+USER node
+CMD ["node", "--conditions=react-server", "scripts/render-worker.ts"]

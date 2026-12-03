@@ -88,6 +88,16 @@ Open **Review video** to load the private MP4, browse versions, save a selection
 
 `npm run render:test` uses a disposable `MONGODB_TEST_URI` and a synthetic 21-second MP3 supplied through `RENDER_TEST_MP3`. It runs the local Remotion child and uses fixture speech and in-memory object storage. [Remotion rendering API](https://www.remotion.dev/docs/renderer/render-media) · [ElevenLabs timing API](https://elevenlabs.io/docs/api-reference/text-to-speech/convert-with-timestamps)
 
+### Media gateway configuration
+
+For local development, copy `apps/media-gateway/wrangler.example.toml` to `apps/media-gateway/wrangler.toml`. Set `MEDIA_APP_ORIGIN` to the running app's exact loopback origin and set the `MEDIA_BUCKET` binding's bucket name. Set `MEDIA_SERVICE_SECRET` in both `apps/media-gateway/.dev.vars` and `apps/web/.env.local`, and set `MEDIA_GATEWAY_URL=http://127.0.0.1:8787` in the app. Start Wrangler from the repository root.
+
+```sh
+npx wrangler@4.170.0 dev --config apps/media-gateway/wrangler.toml --local --ip 127.0.0.1 --port 8787
+```
+
+This command uses Wrangler's local R2 emulator. Keep `VIDEO_RENDER_MODE=off` when checking configuration without rendering. For hosted playback, deploy the Worker with access to the private R2 bucket, set `MEDIA_APP_ORIGIN` to the reachable HTTPS app origin, and set the shared secret as a Worker secret. Set the hosted app's `MEDIA_GATEWAY_URL` to the deployed Worker URL. [Workers local development](https://developers.cloudflare.com/workers/local-development/) · [Worker secrets](https://developers.cloudflare.com/workers/configuration/secrets/)
+
 ### Caption revisions
 
 Open **Edit captions** on a completed video to change capitalization and spacing. The tab retains edits across a reload. **Save caption revision** queues a new version after confirmation. **Render again** retains the version’s caption changes. Use the storyboard link for changes to spoken words or visuals.
@@ -99,6 +109,16 @@ The app verifies saved narration using its private R2 credentials. The worker ca
 Open **Settings** from the dashboard to choose a timezone and the default voice for future projects. Select **Save settings** to apply changes. The timezone is saved for the scheduling workflow, and existing projects keep the voice already saved in their drafts. The **Load Daniel voice preview** control uses the existing voice sample.
 
 If a save loses its response, **Recover save** retries the original request. When another tab already changed the saved revision, compare both versions and choose what to keep before saving again. The app uses the existing `preferences` collection and runtime read/write permissions.
+
+## Google Cloud Run preview
+
+Deploy from the repository root so Cloud Build can run the Dockerfile with the pinned Node runtime and the npm workspace lockfile. Run `gcloud meta list-files-for-upload` first. The upload excludes local environment files, the private Wrangler configuration, and generated output. The Worker source stays in the package because the web app's TypeScript check imports it from tests.
+
+Use the runtime MongoDB connection and a dedicated hosted Better Auth secret from Secret Manager. Set `MONGODB_DATABASE` to the environment's database and `BETTER_AUTH_URL` to the exact Cloud Run HTTPS origin. Start with `VIDEO_RENDER_MODE=off` and verify `/api/health` and `/api/readiness` before making the preview accessible. [Cloud Run source deployment](https://docs.cloud.google.com/run/docs/deploying-source-code) · [Secret Manager setup](https://docs.cloud.google.com/run/docs/configuring/services/secrets)
+
+Use Secret Manager for the Gemini and ElevenLabs keys and the R2 access key pair. Configure the R2 account and bucket separately from the signed `MEDIA_GATEWAY_URL`. For hosted preflight dispatch, store `INNGEST_EVENT_KEY` and `INNGEST_SIGNING_KEY` for the same Inngest environment in Secret Manager. Set `INNGEST_SERVE_ORIGIN` to the HTTPS origin used for sync and `INNGEST_SERVE_PATH` to `/api/inngest`. Confirm that the sync registers both generation preflight and scheduled queue maintenance. [Inngest keys](https://www.inngest.com/docs/platform-and-operations/keys-and-access) · [Inngest app sync](https://www.inngest.com/docs/platform-and-operations/apps-and-syncs)
+
+The separate render image uses Chromium and the existing queue worker. Build it with `Dockerfile.render` through `cloudbuild.render.yaml` and deploy to a Cloud Run worker pool with zero instances during configuration. The worker needs MongoDB, R2, and ElevenLabs runtime credentials. Render execution requires enabling the render mode in the app and worker and assigning capacity to the pool. [Cloud Run worker pools](https://docs.cloud.google.com/run/docs/managing/workerpools)
 
 ## Application structure
 
