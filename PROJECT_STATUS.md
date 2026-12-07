@@ -6,7 +6,7 @@ This file tracks implementation and verification in videxplain ai. The feature I
 
 ## Current checkpoint
 
-**F22 development acceptance is in progress.** Tagged sign-in, two-account isolation, hosted worker recovery, and five render timings passed. Topic-only storyboard planning and private media playback from the tagged browser origin remain open. Live Instagram acceptance follows explicit approval of each test Reel. [F22 verification](#f22-verification)
+**F22 development acceptance is in progress.** Tagged sign-in and private browser playback, two-account isolation, hosted worker recovery, and five render timings passed. Two topic-only drafts passed the complete browser flow on the revised planner. The bicycle-brake retest hit a provider limit. Live Instagram acceptance follows explicit approval of each test Reel. [F22 verification](#f22-verification)
 
 ## How this document is maintained
 
@@ -41,7 +41,7 @@ This file tracks implementation and verification in videxplain ai. The feature I
 | F19 | Immediate Instagram publishing | Partial | Implemented exact-version approval, private delivery to Meta, and uncertainty recovery. Hosted activation and a live Reel are pending. [F19 verification](#f19-verification) |
 | F20 | Instagram scheduling | Partial | Implemented and verified locally. Hosted migration, scheduler activation, and a live scheduled Reel are pending. [F20 verification](#f20-verification) |
 | F21 | Cinema homepage and responsive polish | Done locally | Built the responsive Stitch landing page with hero motion and real sample playback. [F21 verification](#f21-verification) |
-| F22 | Internal acceptance and deployment | Partial | Staged browser sign-in, project isolation, worker recovery, and render benchmarks passed. Remaining work includes topic-only planning, tagged private playback, the PRD quality evaluation, and approved Meta test posts. [F22 verification](#f22-verification) |
+| F22 | Internal acceptance and deployment | Partial | Staged browser sign-in, private playback, project isolation, worker recovery, and render benchmarks passed. Remaining work includes topic-only browser acceptance, the PRD quality evaluation, and approved Meta test posts. [F22 verification](#f22-verification) |
 
 ## Lettered implementation checkpoints
 
@@ -77,8 +77,10 @@ The F00–F22 backlog tracks feature milestones. The lettered checkpoints below 
 | F21c | Motion and accessibility | Done locally | Added a brief request animation with reduced-motion support and keyboard-accessible playback controls. [F21 verification](#f21-verification) |
 | F21d | Cross-device acceptance | Done locally | Passed a clean production build, desktop and mobile Chrome checks, and the Studio regression suite. [F21 verification](#f21-verification) |
 | F22a | Current development release | Staged | Applied migrations 018–019, staged the current build, and verified sign-in at the tagged browser address. The release has zero default traffic. [F22 verification](#f22-verification) |
-| F22b | Two-account creator acceptance | Partial | Hosted sign-in, owner isolation, command replay, exact approvals, and worker recovery passed. A storyboard planned from a saved narration reached private review and export on the acceptance revision. Topic-only planner changes pass local fixtures. Live topic-only planning and tagged private playback remain open. [F22 verification](#f22-verification) |
-| F22c | Hosted generation benchmarks | Partial | Three sequential and two concurrent fixture renders passed. Median time to review was 196 seconds and sample p95 was 208 seconds. The PRD topic evaluation remains open. [F22 verification](#f22-verification) |
+| F22b | Two-account creator acceptance | Partial | Hosted sign-in, owner isolation, command replay, exact approvals, worker recovery, and tagged private playback passed. A storyboard planned from a saved narration reached private review and export on the acceptance revision. [F22 verification](#f22-verification) |
+| F22b1 | Topic-only storyboard planning | Partial | RAM versus storage and thermostat feedback reached exact approval and reopened in Chrome on `storyboard-v3`. Separate current-prompt bicycle-brake retests hit a provider limit after an earlier approval with `storyboard-v2`. [Planner verification](#f22b-topic-only-storyboard-planning) |
+| F22b2 | Tagged private browser playback | Complete | The dedicated Cloudflare Worker played a private MP4 and served a checksum-matched download in Chrome. A second account was denied a playback grant. [Preview media verification](#f22b-preview-media-gateway) |
+| F22c | Hosted generation benchmarks | Partial | Five fixture render timings and a technical audit of six existing exports are recorded. Median time to review was 196 seconds and sample p95 was 208 seconds. The live PRD topic evaluation awaits provider capacity. [Quality evaluation](#f22c-quality-evaluation) |
 | F22d | Live Instagram acceptance | Pending approval | Verify live consent, then one approved immediate Reel and one separately approved scheduled Reel. [F22 verification](#f22-verification) |
 
 ## F01 implementation record
@@ -448,7 +450,7 @@ The Cloud Run preview uses a pinned Node.js container, a dedicated build account
 | --- | --- |
 | Tagged web preview | Homepage, sample MP4 byte ranges, captions, liveness, Atlas readiness, and signed-out guards passed. The publishing tick returned HTTP 404. [Tagged development preview](https://f22-preview---videxplain-web-id4iaa3nmq-el.a.run.app) |
 | Tagged browser sign-in | Revision `videxplain-web-f22-auth-07133105` accepts its own browser origin. Both invited accounts signed in and loaded their dashboards. A foreign origin received HTTP 403. Rendering and publishing were disabled on the preview. |
-| Tagged private browser playback | The existing Cloudflare Worker accepted the canonical origin and returned HTTP 404 for the preview origin. A dedicated preview gateway requires approval to configure a preview-only signing credential in Cloudflare. |
+| Initial private playback check | The existing Cloudflare Worker accepted the canonical origin and returned HTTP 404 for the preview origin. The later dedicated Worker passed tagged browser playback. [Preview media verification](#f22b-preview-media-gateway) |
 | Two-account creator checks | Both invited accounts signed in and recovered saved work after signing in again. Replaying project creation returned the same project ID. Project lists, drafts, asset lists, and video lists respected owner scope. |
 | Live storyboard provider | The configured Gemini 3.8 Flash request timed out. On the temporary Gemini 3.5 Flash-Lite revision, two topic-only attempts returned `STORYBOARD_INVALID`. The thermostat attempt reported `CUE_NOT_FOUND` and `NARRATION_WORD_COUNT` after repair. A thermostat draft with a complete narration and cue guidance in its notes produced a valid storyboard. Replaying the planning command returned the same storyboard, and the exact version was approved. |
 | Hosted rendering and export | A validated bicycle brake storyboard passed exact-version approval, generation replay, job recovery after signing in again, and private review. The owner could retrieve MP4 byte ranges and download VTT captions. A second account was denied access to both the job and its media grant. The 71.7-second video reached review in 208 seconds from queue submission. |
@@ -474,7 +476,40 @@ The median was 196 seconds and the nearest-rank sample p95 was 208 seconds. The 
 
 The initial planner now asks for a complete narration from a topic without notes, with a per-scene spoken word budget and cues copied verbatim from the final narration. A repair for short or long narration receives the measured spoken word counts. The first provider call has up to 40 seconds and the single repair has up to 30 seconds within the existing receipt deadline. PlanV2 validation and manual approval still apply. [Planner](apps/web/src/storyboards/planner.ts)
 
-Local fixtures passed generation without notes and repair of a candidate with both short narration and an unmatched cue. Hosted acceptance remains open. It requires a topic-only draft to reach saved storyboard review on the development deployment with the configured provider. [Planner fixtures](apps/web/tests/storyboard-revision.test.ts)
+Local fixtures passed generation without notes and repair of a candidate with both short narration and an unmatched cue. The configured Gemini 3.8 Flash request timed out, and Gemini 3.5 Flash-Lite returned HTTP 503 responses. Gemini 3.6 Flash with minimal thinking produced valid four-scene plans for bicycle brakes, RAM versus storage, and thermostat feedback after the planner's bounded repair. The accepted plans contained 163, 182, and 161 narrated words. For initial planning with this model, the app now selects the verified thinking setting. [Planner fixtures](apps/web/tests/storyboard-revision.test.ts)
+
+The first browser pass approved bicycle brakes and thermostat feedback. The RAM example exposed an unmatched pronunciation phrase. The revised prompt asks the model to copy exact pronunciation phrases from the final narration and correct them after narration edits. The regression fixture verifies the repair receives both cue and pronunciation diagnostics. [Planner](apps/web/src/storyboards/planner.ts) · [Planner fixtures](apps/web/tests/storyboard-revision.test.ts)
+
+The zero-traffic revision `videxplain-web-f22-plan-07190521` uses Gemini 3.6 Flash and `storyboard-v3`. Chrome verified request replay, exact approval, reopening, and cross-account denial for thermostat feedback in 7 seconds of planning and RAM versus storage in 44 seconds. During the final round, two planning requests returned `PROVIDER_OUTCOME_UNKNOWN`, and the fresh bicycle-brake check returned `PROVIDER_LIMIT`. The seven targeted planner tests, lint, type checking, and the production build passed. [Tagged development preview](https://f22-preview---videxplain-web-id4iaa3nmq-el.a.run.app)
+
+A separate bicycle-brake retest from the browser used a new topic-only draft and replayed the failed request receipt without a second provider call. Gemini returned `PROVIDER_LIMIT` again in one second. F22b1 remains open on the staged prompt.
+
+### F22b preview media gateway
+
+The tagged preview uses a dedicated Cloudflare Worker and a separate versioned signing credential for its authenticated callbacks. The Worker accepted the tag's browser origin and returned HTTP 404 for the canonical and foreign origins. In Chrome, the owner played a private 63.7-second 1080-pixel-wide MP4 from the development bucket and retrieved the entire attachment with a matching SHA-256 checksum. The second invited account received HTTP 404 when requesting a playback grant. [Tagged development preview](https://f22-preview---videxplain-web-id4iaa3nmq-el.a.run.app)
+
+The canonical deployment template uses its original gateway and signing reference. The dedicated Worker and the Gemini 3.6 Flash setting are bound to the preview revision at zero default traffic. Preview health, readiness, and sign-in returned HTTP 200. The publishing tick returned HTTP 404.
+
+### F22c quality evaluation
+
+The live 20-topic run is open after the bicycle-brake retest reached the provider limit. Evaluate each topic from idea through private export and record factual accuracy, narration clarity, visual readability, caption synchronization, and MP4 profile and duration. Capture idea-to-storyboard and approved-storyboard-to-review times separately. [PRD acceptance plan](PRD.md#13-quality-evaluation-and-acceptance-plan)
+
+| Coverage | Topics |
+| --- | --- |
+| Processes | Water cycle, photosynthesis, bicycle brakes |
+| Comparisons | Renewable versus nonrenewable energy, RAM versus storage, fixed versus variable expenses |
+| Sequences | Butterfly life cycle, India's Constitution adoption timeline, seed germination |
+| Abstract ideas | Binary search, coin-toss probability, thermostat feedback |
+| Charts and numbers | A three-month bar chart using 12, 18, and 15 units, a percentage discount, mean versus median |
+| Difficult text | ISRO and Chandrayaan-3, Savitribai Phule, converting 1,250,000 bytes to decimal megabytes, acceleration in m/s², solving x + 4 = 9 |
+
+Also exercise a broad request, contradictory instructions, a request that depends on missing source data, and input that exceeds the editor's length limit. Record the response and confirm the creator can recover or revise the draft.
+
+#### Existing export review
+
+Reviewed six previously rendered exports across five topics. The set covers bicycle brakes, RAM versus storage, binary search, butterfly life cycle, and two thermostat versions. Each private MP4 and VTT matched its stored checksum. All six MP4s used 1080×1920 H.264 video at 30 fps with AAC audio, and their durations ranged from 66.4 to 74.2 seconds. All 215 VTT cues were within the video duration, had no temporal overlap, and together matched the approved narration text. The audio scan found no intervals of at least 1.5 seconds below −40 dB.
+
+Reviewed each narration transcript and three sampled frames per export. The sample frames kept captions clear of titles and diagram labels. The benchmark fixtures exercised basic labels and flows. The full 20-topic run, continuous motion and caption synchronization review, and spoken pronunciation and intelligibility checks remain open.
 
 ## Earlier evidence
 
@@ -522,3 +557,5 @@ The desktop and mobile Stitch screens are the design reference for future UI sli
 | 2026-12-03 | F20a–c | Added scheduled Reel approval, due-time delivery, rescheduling, and the Scheduled library view | [F20 verification](#f20-verification) |
 | 2026-12-04 | F21a–d | Added and verified the responsive cinema homepage, on-demand sample video, and accessible hero motion | [F21 verification](#f21-verification) |
 | 2026-12-07 | F22a–c | Verified tagged browser sign-in, hosted render recovery, and five sequential and concurrent fixture timings | [F22 verification](#f22-verification) |
+| 2026-12-07 | F22b1–b2 | Verified private playback through the dedicated preview gateway and staged the revised topic-only planner | [F22 verification](#f22-verification) |
+| 2026-12-07 | F22b1, F22c | Rechecked the blocked storyboard topic, documented the tagged deployment, and audited six existing exports | [Quality evaluation](#f22c-quality-evaluation) |

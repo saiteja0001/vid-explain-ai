@@ -16,7 +16,7 @@ import {
 } from "./contracts.ts";
 import { countSceneWords } from "./narration.ts";
 
-export const promptVersion = "storyboard-v2";
+export const promptVersion = "storyboard-v3";
 const defaultModel = "gemini-3.8-flash";
 export function storyboardConfig() {
   return readGeminiConfig(
@@ -45,7 +45,8 @@ const generationInstructions = [
   "Prefer four scenes with 44–49 spoken words each: a concrete opening, the explanation, a worked example, and the takeaway. Count only narration after pronunciation substitutions, excluding titles, labels, and cues.",
   "When notes are blank, write a complete narration from stable knowledge about the topic. Leave sources empty unless an explicitly illustrative example needs one. Avoid time-sensitive claims that require a reference.",
   "Write and count the narration before adding motion. Keep cues sparse and copy short, unique, case-sensitive phrases verbatim from the final narration with occurrence 1. Leave a scene's events empty if no cue is needed.",
-  "For repair, correct the listed issues in a full replacement plan. Use the measured spoken word counts when supplied. After any narration edit, recopy affected cue phrases from the final narration or remove the invalid event.",
+  "Leave pronunciation empty unless speech needs a correction. Write acronyms as they should be spoken in the narration when practical. For each substitution, copy an exact, case-sensitive phrase from the final narration and use occurrence 1 for a unique match.",
+  "For repair, correct the listed issues in a full replacement plan. Use the measured spoken word counts when supplied. After editing narration, recopy affected cue and pronunciation phrases from the final narration or remove the invalid entries.",
 ].join("\n");
 
 type NarrationWords = { total: number; byScene: number[] };
@@ -136,6 +137,7 @@ export function generateStoryboard(
     instructions: generationInstructions,
     input: {},
     initialTimeoutMs: 40_000,
+    thinkingLevel: config.model === "gemini-3.6-flash" ? "minimal" : undefined,
   });
 }
 
@@ -148,8 +150,11 @@ export async function runStoryboardPlanner(
     input: Record<string, unknown>;
     validateCandidate?: (plan: Plan) => Issue[];
     initialTimeoutMs?: number;
+    thinkingLevel?: "minimal";
   },
 ): Promise<Outcome> {
+  const thinkingLevel =
+    options.thinkingLevel ?? (config.model === defaultModel ? "low" : undefined);
   let repair: Repair | undefined;
   for (let attempt = 0; attempt < 2; attempt += 1) {
     const remaining = options.deadline.getTime() - Date.now();
@@ -190,8 +195,8 @@ export async function runStoryboardPlanner(
               responseMimeType: "application/json",
               responseJsonSchema: responseSchema,
               maxOutputTokens: 8_192,
-              ...(config.model === defaultModel && {
-                thinkingConfig: { thinkingLevel: "low" },
+              ...(thinkingLevel && {
+                thinkingConfig: { thinkingLevel },
               }),
             },
           }),

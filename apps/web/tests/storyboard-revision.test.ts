@@ -83,11 +83,14 @@ test("generates a complete storyboard from a topic with no notes", async (t) => 
       assert.deepEqual(JSON.parse(request.contents[0].parts[0].text), {
         savedIdea: topicOnly,
       });
+      assert.deepEqual(request.generationConfig.thinkingConfig, {
+        thinkingLevel: "minimal",
+      });
       return storyboardResponse(expected);
     },
   );
   const outcome = await generateStoryboard(
-    config,
+    { ...config, model: "gemini-3.6-flash" },
     topicOnly,
     new Date(Date.now() + 75_000),
   );
@@ -96,7 +99,7 @@ test("generates a complete storyboard from a topic with no notes", async (t) => 
   assert.equal(send.mock.callCount(), 1);
 });
 
-test("repairs topic-only drafts with measured spoken words and cue diagnostics", async (t) => {
+test("repairs topic-only drafts with measured words and exact phrase diagnostics", async (t) => {
   const topicOnly = { ...idea, notes: "", audience: "" };
   const expected = {
     ...source,
@@ -108,6 +111,7 @@ test("repairs topic-only drafts with measured spoken words and cue diagnostics",
   short.scenes[0].narration = "Turn one magnet and watch what happens.";
   short.scenes[0].pronunciation = [
     { phrase: "magnet", occurrence: 1, spokenAs: "bar magnet" },
+    { phrase: "MAGNET", occurrence: 1, spokenAs: "magnet" },
   ];
   const timeouts: number[] = [];
   t.mock.method(AbortSignal, "timeout", (ms: number) => {
@@ -122,6 +126,10 @@ test("repairs topic-only drafts with measured spoken words and cue diagnostics",
       calls += 1;
       if (calls === 1) return storyboardResponse(short);
       const request = JSON.parse(String(init.body));
+      assert.match(
+        request.systemInstruction.parts[0].text,
+        /recopy affected cue and pronunciation phrases from the final narration/,
+      );
       const { repair } = JSON.parse(request.contents[0].parts[0].text);
       const wordsPerFullScene = narration.split(" ").length;
       assert.deepEqual(repair.narrationWords, {
@@ -130,6 +138,10 @@ test("repairs topic-only drafts with measured spoken words and cue diagnostics",
       });
       assert.deepEqual(repair.issues, [
         { path: "scenes.0.events.0", code: "CUE_NOT_FOUND" },
+        {
+          path: "scenes.0.pronunciation.1",
+          code: "PRONUNCIATION_NOT_FOUND",
+        },
         { path: "scenes", code: "NARRATION_WORD_COUNT" },
       ]);
       return storyboardResponse(expected);
