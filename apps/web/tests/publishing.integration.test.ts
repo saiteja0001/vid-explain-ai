@@ -736,10 +736,12 @@ test("reviewed publishing survives concurrent commands, credential changes and u
     ).data;
 
     const reconnectReceipt = await claimReconnect();
-    await db.collection("oauthStates").updateOne(
-      { _id: reconnectReceipt._id },
-      { $set: { expiresAt: new Date(Date.now() - 1_000) } },
-    );
+    await db
+      .collection<{ _id: string; expiresAt: Date }>("oauthStates")
+      .updateOne(
+        { _id: reconnectReceipt._id },
+        { $set: { expiresAt: new Date(Date.now() - 1_000) } },
+      );
     assert.equal(
       await finishConnection(db, reconnectReceipt, setup.instagram, {
         account: { id: "654321", username: "replacement", type: "CREATOR" },
