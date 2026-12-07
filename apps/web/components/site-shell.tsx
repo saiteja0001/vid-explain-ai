@@ -8,12 +8,14 @@ export function SiteShell({
   fullNavigation,
   workspace,
   current,
+  footer,
 }: {
   children: ReactNode;
   navigation?: ReactNode;
   fullNavigation?: boolean;
   workspace?: boolean;
   current?: "settings";
+  footer?: ReactNode;
 }) {
   const brand = (
     <>
@@ -65,6 +67,7 @@ export function SiteShell({
       <main className="container" id="main">
         {children}
       </main>
+      {footer}
     </div>
   );
 }

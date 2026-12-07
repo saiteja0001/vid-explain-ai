@@ -9,6 +9,17 @@ import {
   verifyDatabaseFoundation,
 } from "../src/db/foundation.ts";
 import {
+  applyInstagramSchema,
+  verifyInstagramSchema,
+} from "../src/instagram/migration.ts";
+import {
+  applyGenerationSchema,
+  applyRenderSchema,
+  verifyGenerationSchema,
+  verifyRenderSchema,
+} from "../src/jobs/migration.ts";
+import { applyMediaSchema, verifyMediaSchema } from "../src/media/migration.ts";
+import {
   applyIdeaDraftSchema,
   applyIdeaSuggestionSchema,
   applyProjectSchema,
@@ -17,24 +28,23 @@ import {
   verifyProjectSchema,
 } from "../src/projects/migration.ts";
 import {
-  applyStoryboardSchema,
-  verifyStoryboardSchema,
-} from "../src/storyboards/migration.ts";
+  applyPublishingSchema,
+  applySchedulingSchema,
+  verifyPublishingSchema,
+  verifySchedulingSchema,
+} from "../src/publishing/migration.ts";
 import {
   applyStoryboardEditorSchema,
   verifyStoryboardEditorSchema,
 } from "../src/storyboards/editor-migration.ts";
 import {
+  applyStoryboardSchema,
+  verifyStoryboardSchema,
+} from "../src/storyboards/migration.ts";
+import {
   applyStoryboardVersionSchemas,
   verifyStoryboardVersionSchemas,
 } from "../src/storyboards/version-migrations.ts";
-import { applyMediaSchema, verifyMediaSchema } from "../src/media/migration.ts";
-import {
-  applyGenerationSchema,
-  applyRenderSchema,
-  verifyGenerationSchema,
-  verifyRenderSchema,
-} from "../src/jobs/migration.ts";
 import {
   applyVideoSchema,
   verifyVideoSchema,
@@ -85,6 +95,13 @@ if (command !== "setup" && command !== "check") {
           `MongoDB video review migration ${await applyVideoSchema(db)}.`,
         );
       }
+      console.log(
+        `MongoDB Instagram migration ${await applyInstagramSchema(db)}.`,
+      );
+      console.log(
+        `MongoDB publishing migration ${await applyPublishingSchema(db)}.`,
+      );
+      console.log(`MongoDB scheduling migration ${await applySchedulingSchema(db)}.`);
     } else {
       await verifyDatabaseFoundation(db, AbortSignal.timeout(10_000));
       await verifyProjectSchema(db, AbortSignal.timeout(10_000));
@@ -95,6 +112,9 @@ if (command !== "setup" && command !== "check") {
       await verifyStoryboardVersionSchemas(db, AbortSignal.timeout(10_000));
       await verifyMediaSchema(db, AbortSignal.timeout(10_000));
       await verifyGenerationSchema(db, AbortSignal.timeout(10_000));
+      await verifyInstagramSchema(db, AbortSignal.timeout(10_000));
+      await verifyPublishingSchema(db, AbortSignal.timeout(10_000));
+      await verifySchedulingSchema(db, AbortSignal.timeout(10_000));
       if (process.env.VIDEO_RENDER_MODE === "local") {
         await verifyRenderSchema(db, AbortSignal.timeout(10_000));
         await verifyVideoSchema(db, AbortSignal.timeout(10_000));

@@ -5,6 +5,8 @@ import { VideoReview } from "@/components/video-review";
 import { getWebAuth, readAdmittedSession } from "@/src/auth/runtime";
 import { HttpError } from "@/src/http";
 import { projectId } from "@/src/projects/contracts";
+import { publishingConfig } from "@/src/publishing/config";
+import { intentId } from "@/src/publishing/contracts";
 import { videoIdPattern } from "@/src/videos/contracts";
 import { ensureVideoSchema } from "@/src/videos/migration";
 import { listVideos, readVideo } from "@/src/videos/repository";
@@ -16,19 +18,20 @@ export default async function VideoReviewPage({
   searchParams,
 }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ version?: string | string[] }>;
+  searchParams: Promise<{ version?: string | string[]; publication?: string | string[] }>;
 }) {
   const auth = await readAdmittedSession(await headers());
   if (auth.status !== "active") redirect("/sign-in");
   const id = projectId.safeParse((await params).id);
   if (!id.success) notFound();
-  const { version } = await searchParams;
+  const { version, publication } = await searchParams;
+  const focusedPublication = intentId.safeParse(publication).data;
   if (
     version !== undefined &&
     (typeof version !== "string" || !videoIdPattern.test(version))
   )
     notFound();
-  const { db } = await getWebAuth();
+  const { db, config } = await getWebAuth();
   const ownerId = auth.data.user.id;
   try {
     await ensureVideoSchema(db);
@@ -73,6 +76,8 @@ export default async function VideoReviewPage({
             current={current}
             ownerId={ownerId}
             revisionEnabled={process.env.VIDEO_RENDER_MODE === "local"}
+            publishingEnabled={Boolean(publishingConfig(config.origin))}
+            focusedPublication={focusedPublication}
           />
         </section>
       </SiteShell>

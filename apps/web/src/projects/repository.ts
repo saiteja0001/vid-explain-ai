@@ -7,6 +7,7 @@ import {
   MongoServerError,
 } from "mongodb";
 import { HttpError } from "../http.ts";
+import { type StoredSchedule, scheduleView } from "../publishing/schedule.ts";
 import { type Plan, validatePlan } from "../storyboards/contracts.ts";
 import {
   decodeCursor,
@@ -477,23 +478,42 @@ export async function listProjects(
       { updatedAt, _id: { $lt: _id } },
     ];
   }
-  const rows = await db
-    .collection<Project>("projects")
-    .find(query, snapshotOptions)
-    .sort({ updatedAt: -1, _id: -1 })
-    .limit(limit + 1)
-    .toArray();
-  const items = rows.slice(0, limit);
-  const hasMore = rows.length > limit;
-  const last = items.at(-1);
-  return {
-    data: items.map(projectView),
-    page: {
-      hasMore,
-      nextCursor:
-        hasMore && last ? encodeCursor(last, owner, filter, secret) : null,
-    },
-  };
+  return db.client.withSession((session) =>
+    session.withTransaction(async () => {
+      const rows = await db
+        .collection<Project>("projects")
+        .find(query, { ...snapshotOptions, session })
+        .sort({ updatedAt: -1, _id: -1 })
+        .limit(limit + 1)
+        .toArray();
+      const items = rows.slice(0, limit);
+      const scheduledIds = items.filter((project) => project.flags.scheduled).map((project) => project._id);
+      const upcoming = scheduledIds.length
+        ? await db.collection("publishIntents").aggregate<{
+            _id: string; intentId: string; videoId: string; schedule: StoredSchedule;
+          }>([
+            { $match: { ownerId: owner, projectId: { $in: scheduledIds }, state: "scheduled" } },
+            { $sort: { projectId: 1, nextRunAt: 1, _id: 1 } },
+            { $group: {
+              _id: "$projectId", intentId: { $first: "$_id" },
+              videoId: { $first: "$videoId" }, schedule: { $first: "$schedule" },
+            } },
+          ], { session }).toArray()
+        : [];
+      const nextByProject = new Map(upcoming.map(({ _id, intentId, videoId, schedule }) => [
+        _id, { ...scheduleView(schedule), intentId, videoId },
+      ]));
+      const hasMore = rows.length > limit;
+      const last = items.at(-1);
+      return {
+        data: items.map((item) => ({ ...projectView(item), nextSchedule: nextByProject.get(item._id) ?? null })),
+        page: {
+          hasMore,
+          nextCursor: hasMore && last ? encodeCursor(last, owner, filter, secret) : null,
+        },
+      };
+    }, { readConcern: { level: "snapshot" }, writeConcern: { w: "majority" } }),
+  );
 }
 
 function conflict(project: Project) {

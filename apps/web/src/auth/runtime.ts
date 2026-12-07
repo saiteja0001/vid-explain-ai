@@ -1,6 +1,7 @@
 import "server-only";
 import { getSessionCookie } from "better-auth/cookies";
 import { getApplicationDatabase } from "@/src/db/client";
+import { publishingConfig } from "@/src/publishing/config";
 import { findActiveAccess } from "./access";
 import { readAuthConfig, sessionCookiePrefix } from "./config";
 import { createAuthEngine } from "./engine";
@@ -27,7 +28,7 @@ export async function readAdmittedSession(headers: Headers) {
   if (!getSessionCookie(headers, { cookiePrefix: sessionCookiePrefix })) {
     return { status: "missing" } as const;
   }
-  const { engine, db } = await getWebAuth();
+  const { engine, db, config } = await getWebAuth();
   const session = await engine.api.getSession({ headers });
   if (!session) return { status: "missing" } as const;
   const { id, email, name } = session.user;
@@ -35,11 +36,15 @@ export async function readAdmittedSession(headers: Headers) {
     return { status: "disabled" } as const;
   return {
     status: "active",
+    sessionId: session.session.id,
     data: {
       user: { id, email, name },
       expiresAt: session.session.expiresAt.toISOString(),
       workspaceId: id,
-      capabilities: { generation: false, instagramPublishing: false },
+      capabilities: {
+        generation: false,
+        instagramPublishing: Boolean(publishingConfig(config.origin)),
+      },
     },
   } as const;
 }

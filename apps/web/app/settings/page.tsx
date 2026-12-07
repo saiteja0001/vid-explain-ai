@@ -39,6 +39,13 @@ export default async function SettingsPage() {
           email={email}
           timezones={timezones}
         />
+        <section className="studio-card">
+          <h2>Instagram</h2>
+          <p>Manage the Instagram account connected to your workspace.</p>
+          <a className="button button-secondary" href="/settings/instagram">
+            Instagram connection
+          </a>
+        </section>
       </section>
     </SiteShell>
   );

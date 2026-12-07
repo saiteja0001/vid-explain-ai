@@ -14,7 +14,7 @@ export function phraseIndex(
 }
 
 export function countSceneWords(
-  scene: Plan["scenes"][number],
+  scene: Pick<Plan["scenes"][number], "narration" | "pronunciation">,
   report?: (field: string, code: string) => void,
 ) {
   const spans = scene.pronunciation

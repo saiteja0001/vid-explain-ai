@@ -385,105 +385,6 @@ h1 {
   font-weight: 650;
 }
 
-.landing-hero {
-  display: grid;
-  align-items: center;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 2rem;
-  padding-block: clamp(2.5rem, 6vw, 4rem);
-}
-
-.landing-copy h1 {
-  max-width: 22ch;
-  margin-block-start: 1rem;
-  text-wrap: balance;
-}
-
-.landing-copy .primary-action {
-  margin-block-start: 1.5rem;
-}
-
-.landing-frame {
-  width: min(100%, 18.75rem);
-  aspect-ratio: 9 / 16;
-  margin: 0 auto;
-  display: flex;
-  flex-direction: column;
-  justify-content: space-between;
-  gap: 1rem;
-  padding: 1rem;
-  border: 2px solid var(--text);
-  border-radius: 1.5rem;
-  background: var(--canvas);
-}
-
-.landing-frame figcaption,
-.landing-diagram > div {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.5rem;
-}
-
-.landing-frame :where(figcaption) strong {
-  padding: 0.375rem 0.625rem;
-  background: var(--accent);
-  color: #fff;
-  border-radius: 99rem;
-}
-
-.landing-frame figcaption {
-  font-size: 0.75rem;
-}
-.landing-diagram {
-  display: grid;
-  gap: 1rem;
-}
-.landing-diagram :where(div) span {
-  flex: 1;
-  padding: 0.625rem 0.375rem;
-  border: 1px solid var(--text);
-  background: var(--surface);
-  border-radius: 0.5rem;
-  text-align: center;
-}
-.landing-diagram .diagram-destination {
-  background: var(--accent);
-  color: white;
-}
-
-.landing-frame p,
-.landing-diagram code {
-  max-width: none;
-  margin: 0;
-  padding: 0.875rem;
-  border-radius: 0.75rem;
-  background: var(--text);
-  color: var(--canvas);
-  text-align: center;
-}
-
-.landing-frame strong,
-.landing-diagram code {
-  font-weight: 650;
-}
-.landing-frame p strong {
-  color: #d7f65a;
-}
-.landing-diagram code {
-  font-family: var(--font-mono);
-}
-
-.landing-workflow {
-  padding-block: 2rem 3rem;
-  border-block-start: 1px solid var(--border);
-}
-
-.landing-workflow .workflow {
-  width: 100%;
-  margin-block-start: 1rem;
-}
-
 .auth-card,
 .studio-card {
   min-width: 0;
@@ -633,8 +534,7 @@ h1 {
   }
 }
 .studio-card h2,
-.idea-panel h2,
-.landing-workflow h2 {
+.idea-panel h2 {
   margin: 0;
   font-size: 1.25rem;
   overflow-wrap: anywhere;
@@ -657,7 +557,8 @@ h1 {
   font-weight: 600;
 }
 .storyboard-fields input,
-.storyboard-fields textarea {
+.storyboard-fields textarea,
+.storyboard-fields select {
   width: 100%;
   min-height: 2.75rem;
   padding: 0.625rem 0.75rem;
@@ -717,6 +618,33 @@ h1 {
   color: var(--teal, #14635e);
   font-weight: 750;
 }
+.publish-mode {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-inline-size: 0;
+}
+.publish-mode legend {
+  padding: 0;
+  font-weight: 600;
+}
+
+.storyboard-fields .publish-confirmation {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.5rem;
+}
+.publish-confirmation input {
+  width: auto;
+  min-height: auto;
+  margin-block-start: 0.25rem;
+}
+
+.publish-caption {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 .video-review-layout {
   display: grid;
   grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr);
@@ -915,10 +843,6 @@ h1 {
 }
 
 @media (min-width: 44rem) {
-  .landing-hero {
-    grid-template-columns: 7fr 5fr;
-    gap: 3rem;
-  }
   .project-list {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }

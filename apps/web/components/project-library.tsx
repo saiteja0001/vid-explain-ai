@@ -8,9 +8,10 @@ import {
   useRef,
   useState,
 } from "react";
-import { jsonCommand, projectApi, ProjectRequestError } from "./project-api";
+import type { NextSchedule } from "@/src/publishing/contracts";
+import { jsonCommand, ProjectRequestError, projectApi } from "./project-api";
 
-type Row = { id: string; title: string; revision: number };
+type Row = { id: string; title: string; revision: number; nextSchedule?: NextSchedule | null };
 type Listing = { data: Row[]; page: { nextCursor: string | null } };
 type Action = { kind: "create" } | { kind: "rename" | "delete"; project: Row };
 type PendingCommand = { key: string } & (
@@ -134,6 +135,14 @@ function ProjectList({
               >
                 {project.title}
               </Link>
+              {project.nextSchedule && (
+                <Link className="navigation-link"
+                  href={`/projects/${project.id}/video?version=${project.nextSchedule.videoId}&publication=${project.nextSchedule.intentId}#instagram-publishing`}>
+                  Scheduled <time dateTime={project.nextSchedule.utc}>
+                    {project.nextSchedule.localTime.replace("T", " ")} ({project.nextSchedule.timezone}, UTC{project.nextSchedule.utcOffset})
+                  </time>
+                </Link>
+              )}
               <div className="project-actions">
                 <button
                   type="button"

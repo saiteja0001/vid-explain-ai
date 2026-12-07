@@ -18,6 +18,7 @@ COPY --from=build /app/node_modules ./node_modules
 COPY package.json ./
 COPY apps/web/package.json apps/web/next.config.ts ./apps/web/
 COPY --chown=node:node --from=build /app/apps/web/.next ./apps/web/.next
+COPY --chown=node:node --from=build /app/apps/web/public ./apps/web/public
 
 USER node
 CMD ["npm", "start"]

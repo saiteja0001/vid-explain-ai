@@ -53,7 +53,7 @@ const commands = (db: Db) => db.collection<Receipt>("videoCommands");
 const missing = () => new HttpError(404, "NOT_FOUND", "Video not found.");
 const scopeOf = ({ ownerId, projectId }: Scope) => ({ ownerId, projectId });
 
-async function mediaPair(
+export async function readReadyVideoMedia(
   db: Db,
   scope: Scope,
   videoId: string,
@@ -81,7 +81,7 @@ export async function materializeVideo(
 ) {
   const scope = scopeOf(job);
   const _id = videoIdForJob(job._id);
-  const pair = await mediaPair(
+  const pair = await readReadyVideoMedia(
     db,
     scope,
     output.videoAssetId,
@@ -276,15 +276,24 @@ async function ownedVideo(
   return { row, scope, parent };
 }
 
+export async function readVideoInSession(
+  db: Db,
+  ownerId: string,
+  id: string,
+  session: ClientSession,
+) {
+  const { row, scope } = await ownedVideo(db, ownerId, id, session);
+  const approval = await approvals(db).findOne(
+    { ...scope, subjectId: id },
+    { session },
+  );
+  return videoView(row, approval ?? undefined);
+}
+
 export function readVideo(db: Db, ownerId: string, id: string) {
-  return transaction(db, async (session) => {
-    const { row, scope } = await ownedVideo(db, ownerId, id, session);
-    const approval = await approvals(db).findOne(
-      { ...scope, subjectId: id },
-      { session },
-    );
-    return videoView(row, approval ?? undefined);
-  });
+  return transaction(db, (session) =>
+    readVideoInSession(db, ownerId, id, session),
+  );
 }
 
 export function readRevisionSource(db: Db, ownerId: string, id: string) {
@@ -331,7 +340,7 @@ export function reviewVideo(
       return { data: previous.response, replayed: true };
     }
     if (
-      !(await mediaPair(
+      !(await readReadyVideoMedia(
         db,
         scope,
         row.outputAssetId,

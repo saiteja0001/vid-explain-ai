@@ -2,6 +2,7 @@ import "server-only";
 import { timingSafeEqual } from "node:crypto";
 import { MongoServerError } from "mongodb";
 import { z } from "zod";
+import { parseAuthOrigin } from "../auth/config";
 import { getApplicationDatabase } from "../db/client";
 import { HttpError, readJson } from "../http";
 import {
@@ -10,6 +11,9 @@ import {
   routeId,
   validate,
 } from "../projects/http";
+import { publishingConfig } from "../publishing/config";
+import { ensurePublishingSchema } from "../publishing/migration";
+import { authorizePublishGrant } from "../publishing/store";
 import { ensureMediaSchema } from "./migration";
 import {
   assetIdPattern,
@@ -208,7 +212,12 @@ export async function authorizeMedia(request: Request) {
         updatedAt: now,
         expiresAt: new Date(now.getTime() + 2 * mediaClockSkewMs),
       });
-    const data = await authorizeMediaGrant(db, parsed.data.token);
+    let data = await authorizeMediaGrant(db, parsed.data.token);
+    const appOrigin = parseAuthOrigin(process.env.BETTER_AUTH_URL)?.origin;
+    if (!data && appOrigin && publishingConfig(appOrigin)) {
+      await ensurePublishingSchema(db);
+      data = await authorizePublishGrant(db, parsed.data.token);
+    }
     return data ? Response.json({ data }, { headers: mediaHeaders }) : denied();
   } catch (error) {
     return error instanceof MongoServerError && error.code === 11000

@@ -27,6 +27,22 @@ export const provisionInput = z.strictObject({
 
 export class AuthConfigurationError extends Error {}
 
+export function parseAuthOrigin(value: string | undefined) {
+  const rawOrigin = value?.trim();
+  const url = rawOrigin && URL.parse(rawOrigin);
+  if (
+    !url ||
+    (rawOrigin !== url.origin && rawOrigin !== `${url.origin}/`) ||
+    (url.protocol !== "https:" &&
+      !(
+        url.protocol === "http:" &&
+        ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname)
+      ))
+  )
+    return null;
+  return url;
+}
+
 export function readAuthConfig(env: NodeJS.ProcessEnv) {
   const secret = env.BETTER_AUTH_SECRET;
   if (!secret || secret.trim() !== secret || secret.length < 32) {
@@ -35,15 +51,8 @@ export function readAuthConfig(env: NodeJS.ProcessEnv) {
     );
   }
 
-  const rawOrigin = env.BETTER_AUTH_URL?.trim();
-  const url = rawOrigin && URL.parse(rawOrigin);
-  const loopback =
-    url && ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);
-  if (
-    !url ||
-    (url.protocol !== "https:" && !(loopback && url.protocol === "http:")) ||
-    (rawOrigin !== url.origin && rawOrigin !== `${url.origin}/`)
-  ) {
+  const url = parseAuthOrigin(env.BETTER_AUTH_URL);
+  if (!url) {
     throw new AuthConfigurationError(
       "Set BETTER_AUTH_URL to the app origin. HTTPS is required outside loopback.",
     );

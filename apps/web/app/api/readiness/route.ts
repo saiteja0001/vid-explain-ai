@@ -1,17 +1,22 @@
+import { parseAuthOrigin } from "@/src/auth/config";
 import { getApplicationDatabase } from "@/src/db/client";
+import { verifyDatabaseFoundation } from "@/src/db/foundation";
+import { instagramConfig } from "@/src/instagram/config";
+import { verifyInstagramSchema } from "@/src/instagram/migration";
 import {
   verifyGenerationSchema,
   verifyRenderSchema,
 } from "@/src/jobs/migration";
 import { verifyMediaSchema } from "@/src/media/migration";
-import { verifyDatabaseFoundation } from "@/src/db/foundation";
 import {
   verifyIdeaDraftSchema,
   verifyIdeaSuggestionSchema,
   verifyProjectSchema,
 } from "@/src/projects/migration";
-import { verifyStoryboardSchema } from "@/src/storyboards/migration";
+import { publishingConfig } from "@/src/publishing/config";
+import { verifyPublishingSchema, verifySchedulingSchema } from "@/src/publishing/migration";
 import { verifyStoryboardEditorSchema } from "@/src/storyboards/editor-migration";
+import { verifyStoryboardSchema } from "@/src/storyboards/migration";
 import { verifyStoryboardVersionSchemas } from "@/src/storyboards/version-migrations";
 import { verifyVideoSchema } from "@/src/videos/migration";
 
@@ -22,6 +27,10 @@ export async function GET() {
   try {
     const db = getApplicationDatabase();
     const signal = AbortSignal.timeout(5_000);
+    const authOrigin = parseAuthOrigin(process.env.BETTER_AUTH_URL);
+    const publishing = process.env.INSTAGRAM_PUBLISH_ENABLED === "1";
+    if (publishing && (!authOrigin || !publishingConfig(authOrigin.origin)))
+      return Response.json({ status: "not_ready" }, { status: 503, headers });
     await Promise.all([
       verifyDatabaseFoundation(db, signal),
       verifyProjectSchema(db, signal),
@@ -32,8 +41,15 @@ export async function GET() {
       verifyStoryboardVersionSchemas(db, signal),
       verifyMediaSchema(db, signal),
       verifyGenerationSchema(db, signal),
+      ...(authOrigin && instagramConfig(authOrigin.origin)
+        ? [verifyInstagramSchema(db, signal)]
+        : []),
+      ...(publishing ? [verifyPublishingSchema(db, signal), verifySchedulingSchema(db, signal)] : []),
       ...(process.env.VIDEO_RENDER_MODE === "local"
-        ? [verifyRenderSchema(db, signal), verifyVideoSchema(db, signal)]
+        ? [verifyRenderSchema(db, signal)]
+        : []),
+      ...(publishing || process.env.VIDEO_RENDER_MODE === "local"
+        ? [verifyVideoSchema(db, signal)]
         : []),
     ]);
     return Response.json({ status: "ready" }, { headers });

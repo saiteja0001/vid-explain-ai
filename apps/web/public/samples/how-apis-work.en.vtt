@@ -1,0 +1,79 @@
+WEBVTT
+
+00:00:00.000 --> 00:00:03.100
+Ever wondered how a weather app
+gets its forecast
+
+00:00:03.100 --> 00:00:05.400
+without having its own weather station?
+
+00:00:05.400 --> 00:00:06.833
+The answer is an API,
+
+00:00:06.833 --> 00:00:09.300
+a way for software to communicate.
+
+00:00:09.300 --> 00:00:12.733
+Imagine a restaurant. You choose
+something from a menu,
+
+00:00:12.733 --> 00:00:15.167
+and a waiter takes your order to the kitchen.
+
+00:00:15.167 --> 00:00:17.100
+The waiter brings back your food.
+
+00:00:17.100 --> 00:00:19.333
+An API works in a similar way.
+
+00:00:19.333 --> 00:00:21.033
+When you open a weather app,
+
+00:00:21.033 --> 00:00:24.400
+it can send a request to a weather
+service through its API.
+
+00:00:24.400 --> 00:00:26.067
+The request might ask for
+
+00:00:26.067 --> 00:00:28.633
+the current temperature in Hyderabad.
+
+00:00:28.633 --> 00:00:30.900
+The service processes the request
+
+00:00:30.900 --> 00:00:35.167
+and sends back data, such as the
+temperature and weather conditions.
+
+00:00:35.167 --> 00:00:37.100
+The app then turns that data
+
+00:00:37.100 --> 00:00:39.733
+into the forecast you see on your screen.
+
+00:00:39.733 --> 00:00:42.633
+An API defines which requests are allowed,
+
+00:00:42.633 --> 00:00:46.100
+how to make them, and what kind of
+response to expect.
+
+00:00:46.100 --> 00:00:48.500
+Different apps can use the same service
+
+00:00:48.500 --> 00:00:51.133
+without knowing how it works internally.
+
+00:00:51.133 --> 00:00:53.633
+An API is a defined way for software
+
+00:00:53.633 --> 00:00:56.533
+to exchange information or request actions.
+
+00:00:56.533 --> 00:00:58.933
+It lets developers build useful apps
+
+00:00:58.933 --> 00:01:03.700
+by connecting existing services instead
+of building everything from scratch.

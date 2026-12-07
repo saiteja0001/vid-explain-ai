@@ -1,0 +1,380 @@
+.nav,
+.heroActions,
+.footerContent {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.nav {
+  gap: clamp(0.625rem, 2vw, 1.5rem);
+  justify-content: flex-end;
+}
+
+.sectionLink {
+  display: inline-flex;
+  min-height: 2.75rem;
+  align-items: center;
+  color: var(--muted);
+  text-decoration: none;
+}
+
+.sectionLink:hover {
+  color: var(--accent-ink);
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+
+.hero {
+  display: grid;
+  align-items: center;
+  gap: clamp(2rem, 6vw, 5rem);
+  padding-block: clamp(2.75rem, 7vw, 6rem);
+}
+
+.heroCopy h1 {
+  max-width: 20ch;
+  margin-block: 1.25rem 1rem;
+  font-size: clamp(2.25rem, 1.8rem + 1.7vw, 3.45rem);
+  line-height: 1.06;
+  letter-spacing: -0.042em;
+  text-wrap: balance;
+}
+
+.heroCopy > p,
+.sampleCopy > p {
+  max-width: 43ch;
+  color: var(--muted);
+  text-wrap: pretty;
+}
+
+.heroCopy > p {
+  margin: 0;
+  font-size: clamp(1rem, 0.85rem + 0.6vw, 1.2rem);
+  line-height: 1.6;
+}
+
+.heroActions {
+  gap: 0.625rem;
+  margin-block-start: 1.5rem;
+}
+
+.heroActions a {
+  gap: 0.5rem;
+}
+
+.heroFrame {
+  display: grid;
+  width: min(90%, 18.75rem);
+  aspect-ratio: 9 / 16;
+  grid-template-rows: auto 1fr auto;
+  margin: 0;
+  justify-self: center;
+  padding: clamp(0.8rem, 3vw, 1.3rem);
+  border: 2px solid var(--text);
+  border-radius: 1.5rem;
+  background: var(--canvas);
+  box-shadow: 0.4rem 0.4rem 0 var(--surface-low);
+}
+
+.heroFrame figcaption {
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+}
+
+.heroFrame :where(figcaption) strong {
+  display: inline-block;
+  padding: 0.375rem 0.625rem;
+  border-radius: 99rem;
+  background: var(--accent-light);
+  color: var(--accent-ink);
+}
+
+.diagram {
+  display: grid;
+  align-content: center;
+  gap: clamp(0.875rem, 4vw, 1.5rem);
+  min-width: 0;
+}
+
+.route {
+  display: grid;
+  grid-template-columns: auto minmax(1rem, 1fr) auto;
+  align-items: center;
+  font-weight: 650;
+}
+
+.route > :first-child,
+.route > :last-child {
+  padding: 0.55rem clamp(0.4rem, 2.5vw, 0.75rem);
+  border: 1px solid var(--text);
+  border-radius: var(--radius-control);
+}
+
+.route > :first-child {
+  background: var(--surface);
+}
+
+.route > :last-child {
+  background: var(--accent);
+  color: var(--surface);
+}
+
+.requestPath {
+  position: relative;
+  height: 2px;
+  margin-inline: 0.25rem 0.45rem;
+  background: var(--accent);
+}
+
+.requestPath::after {
+  position: absolute;
+  inset-block-start: -0.19rem;
+  inset-inline-end: -0.25rem;
+  width: 0.48rem;
+  height: 0.48rem;
+  border-inline-end: 2px solid var(--accent);
+  border-block-start: 2px solid var(--accent);
+  content: "";
+  transform: rotate(45deg);
+}
+
+.requestPath i {
+  position: absolute;
+  inset-block-start: -0.25rem;
+  inset-inline-start: 50%;
+  width: 0.625rem;
+  height: 0.625rem;
+  border: 2px solid var(--canvas);
+  border-radius: 50%;
+  background: var(--accent);
+}
+
+.response,
+.frameCaption {
+  display: grid;
+  gap: 0.4rem;
+  margin: 0;
+  padding: 0.75rem;
+  border-radius: var(--radius-control);
+  text-align: center;
+}
+
+.response {
+  background: var(--text);
+  color: var(--canvas);
+  font-family: var(--font-mono);
+  font-size: clamp(0.625rem, 2.5vw, 0.82rem);
+}
+
+.response strong {
+  color: #d7f65a;
+}
+
+.frameCaption {
+  background: var(--surface-low);
+  font-weight: 650;
+  line-height: 1.35;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .requestPath i {
+    animation: deliverRequest 1.35s 150ms ease-out both;
+  }
+
+  .response {
+    animation: revealResponse 400ms 1.25s ease-out both;
+  }
+}
+
+@keyframes deliverRequest {
+  from {
+    inset-inline-start: 0;
+  }
+
+  to {
+    inset-inline-start: calc(100% - 0.625rem);
+  }
+}
+
+@keyframes revealResponse {
+  from {
+    transform: translateY(0.2rem);
+  }
+
+  to {
+    transform: translateY(0);
+  }
+}
+
+.samples,
+.workflowSection {
+  padding-block: clamp(2.25rem, 6vw, 4.5rem);
+  border-block-start: 1px solid var(--border);
+}
+
+.samples h2,
+.workflowSection h2 {
+  margin: 0 0 1.25rem;
+  font-size: clamp(1.7rem, 1.15rem + 1.8vw, 2.25rem);
+  line-height: 1.13;
+  letter-spacing: -0.035em;
+}
+
+.sample {
+  display: grid;
+  align-items: center;
+  gap: clamp(1.25rem, 4vw, 4rem);
+  padding: clamp(1rem, 4vw, 2.5rem);
+  border: 1px solid var(--border);
+  border-radius: 1.2rem;
+  background: var(--surface-low);
+}
+
+.sampleCopy h3 {
+  margin: 0;
+  font-size: clamp(1.25rem, 1rem + 1.4vw, 2rem);
+  letter-spacing: -0.03em;
+}
+
+.sampleCopy > p {
+  margin-block: 0.5rem 0;
+}
+
+.sampleCopy > .sampleDetails {
+  margin-block: 0.875rem 0;
+  color: var(--accent-ink);
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+}
+
+.sampleMedia {
+  width: min(100%, 15.5rem);
+  justify-self: center;
+  min-width: 0;
+}
+
+.player {
+  position: relative;
+  overflow: hidden;
+  border: 1px solid var(--text);
+  border-radius: 0.9rem;
+  background: #0b1323;
+}
+
+.player video {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 9 / 16;
+}
+
+.player video:focus-visible {
+  outline: 2px solid var(--accent-light);
+  outline-offset: -4px;
+}
+
+.playButton {
+  position: absolute;
+  display: inline-flex;
+  min-height: 2.75rem;
+  align-items: center;
+  inset-block-end: 14%;
+  inset-inline-start: 50%;
+  gap: 0.5rem;
+  padding-inline: 0.875rem;
+  border: 1px solid var(--accent-light);
+  border-radius: 99rem;
+  background: var(--canvas);
+  color: var(--text);
+  font: inherit;
+  font-weight: 700;
+  white-space: nowrap;
+  transform: translateX(-50%);
+  cursor: pointer;
+}
+
+.playButton:hover {
+  background: var(--accent-light);
+}
+
+.playButton:focus-visible {
+  outline-color: var(--accent-light);
+}
+
+.playIcon {
+  width: 0.65rem;
+  height: 0.8rem;
+  background: currentColor;
+  clip-path: polygon(0 0, 100% 50%, 0 100%);
+}
+
+.workflow {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12.5rem), 1fr));
+  gap: 0.75rem;
+  margin: 0;
+  padding: 0;
+  list-style-position: inside;
+}
+
+.workflow li {
+  padding: 0.8rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  background: var(--surface);
+}
+
+.workflow li::marker {
+  color: var(--accent-ink);
+  font-family: var(--font-mono);
+  font-weight: 700;
+}
+
+.workflow h3 {
+  display: inline;
+  margin: 0;
+  font-size: 1rem;
+}
+
+.workflow p {
+  margin-block: 0.25rem 0;
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
+.footer {
+  border-block-start: 1px solid var(--border);
+  background: var(--surface-low);
+}
+
+.footerContent {
+  justify-content: space-between;
+  column-gap: 1rem;
+  padding-block: 0.75rem;
+}
+
+.footerContent a {
+  display: inline-flex;
+  min-height: 2.75rem;
+  align-items: center;
+  color: var(--accent-ink);
+  text-underline-offset: 0.2em;
+}
+
+@media (max-width: 39rem) {
+  .sectionLink {
+    display: none;
+  }
+}
+
+@media (min-width: 44rem) {
+  .hero {
+    grid-template-columns: minmax(0, 7fr) minmax(0, 5fr);
+  }
+
+  .sample {
+    grid-template-columns: minmax(0, 1fr) minmax(12rem, 0.6fr);
+  }
+}

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Idea, Issue, Plan } from "../src/storyboards/contracts.ts";
+import { generateStoryboard } from "../src/storyboards/planner.ts";
 import { reviseStoryboard } from "../src/storyboards/revision.ts";
 
 const idea: Idea = {
@@ -61,6 +62,89 @@ function storyboardResponse(plan: Plan, finishReason = "STOP") {
     ],
   });
 }
+
+test("generates a complete storyboard from a topic with no notes", async (t) => {
+  const topicOnly = { ...idea, notes: "", audience: "" };
+  const expected = {
+    ...source,
+    audience: "",
+    sources: [],
+    scenes: source.scenes.map((scene) => ({ ...scene, sourceIds: [] })),
+  };
+  const send = t.mock.method(
+    globalThis,
+    "fetch",
+    async (_input: RequestInfo | URL, init: RequestInit) => {
+      const request = JSON.parse(String(init.body));
+      assert.match(
+        request.systemInstruction.parts[0].text,
+        /When notes are blank, write a complete narration/,
+      );
+      assert.deepEqual(JSON.parse(request.contents[0].parts[0].text), {
+        savedIdea: topicOnly,
+      });
+      return storyboardResponse(expected);
+    },
+  );
+  const outcome = await generateStoryboard(
+    config,
+    topicOnly,
+    new Date(Date.now() + 75_000),
+  );
+  assert.equal(outcome.state, "completed");
+  if (outcome.state === "completed") assert.deepEqual(outcome.plan, expected);
+  assert.equal(send.mock.callCount(), 1);
+});
+
+test("repairs topic-only drafts with measured spoken words and cue diagnostics", async (t) => {
+  const topicOnly = { ...idea, notes: "", audience: "" };
+  const expected = {
+    ...source,
+    audience: "",
+    sources: [],
+    scenes: source.scenes.map((scene) => ({ ...scene, sourceIds: [] })),
+  };
+  const short = structuredClone(expected);
+  short.scenes[0].narration = "Turn one magnet and watch what happens.";
+  short.scenes[0].pronunciation = [
+    { phrase: "magnet", occurrence: 1, spokenAs: "bar magnet" },
+  ];
+  const timeouts: number[] = [];
+  t.mock.method(AbortSignal, "timeout", (ms: number) => {
+    timeouts.push(ms);
+    return new AbortController().signal;
+  });
+  let calls = 0;
+  t.mock.method(
+    globalThis,
+    "fetch",
+    async (_input: RequestInfo | URL, init: RequestInit) => {
+      calls += 1;
+      if (calls === 1) return storyboardResponse(short);
+      const request = JSON.parse(String(init.body));
+      const { repair } = JSON.parse(request.contents[0].parts[0].text);
+      const wordsPerFullScene = narration.split(" ").length;
+      assert.deepEqual(repair.narrationWords, {
+        total: 8 + 2 * wordsPerFullScene,
+        byScene: [8, wordsPerFullScene, wordsPerFullScene],
+      });
+      assert.deepEqual(repair.issues, [
+        { path: "scenes.0.events.0", code: "CUE_NOT_FOUND" },
+        { path: "scenes", code: "NARRATION_WORD_COUNT" },
+      ]);
+      return storyboardResponse(expected);
+    },
+  );
+  const outcome = await generateStoryboard(
+    config,
+    topicOnly,
+    new Date(Date.now() + 75_000),
+  );
+  assert.equal(outcome.state, "completed");
+  if (outcome.state === "completed") assert.deepEqual(outcome.plan, expected);
+  assert.equal(calls, 2);
+  assert.deepEqual(timeouts, [40_000, 30_000]);
+});
 
 function revise(
   instruction: string,

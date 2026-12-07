@@ -14,6 +14,7 @@ import {
 } from "@/src/videos/contracts";
 import { CaptionEditor } from "./caption-editor";
 import { GenerationPanel } from "./generation-panel";
+import { InstagramPublishing } from "./instagram-publishing";
 import { jsonCommand, projectApi, ProjectRequestError } from "./project-api";
 
 type RevisionInput =
@@ -242,11 +243,15 @@ export function VideoReview({
   current,
   ownerId,
   revisionEnabled,
+  publishingEnabled = false,
+  focusedPublication,
 }: {
   initial: VideoPage;
   current: VideoView | null;
   ownerId: string;
   revisionEnabled?: boolean;
+  publishingEnabled?: boolean;
+  focusedPublication?: string;
 }) {
   const [page, setPage] = useState(initial);
   const [video, setVideo] = useState(current);
@@ -502,6 +507,15 @@ export function VideoReview({
         </div>
       ) : (
         <p role="status">Finished videos will appear here after generation.</p>
+      )}
+      {video && (
+        <InstagramPublishing
+          key={video.id}
+          video={video}
+          ownerId={ownerId}
+          enabled={publishingEnabled}
+          focusedPublication={focusedPublication}
+        />
       )}
       {revisionEnabled && video && (
         <CaptionEditor

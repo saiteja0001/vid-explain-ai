@@ -47,6 +47,7 @@ import {
 
 type Context = Awaited<ReturnType<typeof getWebAuth>> & {
   owner: string;
+  sessionId: string;
   headers: Headers;
   requestId: string;
 };
@@ -102,6 +103,7 @@ export async function projectResponse(
     return await handle({
       ...auth,
       owner: session.data.user.id,
+      sessionId: session.sessionId,
       headers,
       requestId,
     });

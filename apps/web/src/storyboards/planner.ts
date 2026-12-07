@@ -14,8 +14,9 @@ import {
   validatePlan,
   wirePlanSchema,
 } from "./contracts.ts";
+import { countSceneWords } from "./narration.ts";
 
-export const promptVersion = "storyboard-v1";
+export const promptVersion = "storyboard-v2";
 const defaultModel = "gemini-3.8-flash";
 export function storyboardConfig() {
   return readGeminiConfig(
@@ -37,6 +38,22 @@ export const planRequirements = [
   "Use unique stable lowercase IDs matching ^[a-z][a-z0-9-]{0,49}$. Include thoughtful motion cues using exact case-sensitive narration substrings, occurrence 1–20, offsetMs -500..500 and durationMs 0..3000. Use at most 20 events and 20 nonoverlapping pronunciation substitutions per scene.",
   "Use at most 20 sources and 20000 total source characters. provided_notes must quote exact substrings of the supplied notes; use illustrative for examples and only refer to declared source IDs. Avoid claiming facts from invented sources.",
 ].join("\n");
+
+const generationInstructions = [
+  "Plan an accurate 60–90 second educational explainer for the saved idea.",
+  planRequirements,
+  "Prefer four scenes with 44–49 spoken words each: a concrete opening, the explanation, a worked example, and the takeaway. Count only narration after pronunciation substitutions, excluding titles, labels, and cues.",
+  "When notes are blank, write a complete narration from stable knowledge about the topic. Leave sources empty unless an explicitly illustrative example needs one. Avoid time-sensitive claims that require a reference.",
+  "Write and count the narration before adding motion. Keep cues sparse and copy short, unique, case-sensitive phrases verbatim from the final narration with occurrence 1. Leave a scene's events empty if no cue is needed.",
+  "For repair, correct the listed issues in a full replacement plan. Use the measured spoken word counts when supplied. After any narration edit, recopy affected cue phrases from the final narration or remove the invalid event.",
+].join("\n");
+
+type NarrationWords = { total: number; byScene: number[] };
+type Repair = {
+  previous: string;
+  issues: Issue[];
+  narrationWords?: NarrationWords;
+};
 
 const providerKeys = new Set([
   "type",
@@ -73,7 +90,10 @@ function wireSchema(
 }
 const responseSchema = wireSchema(z.toJSONSchema(wirePlanSchema));
 
-function decode(text: string, idea: Idea): ReturnType<typeof validatePlan> {
+function decode(
+  text: string,
+  idea: Idea,
+): ReturnType<typeof validatePlan> & { narrationWords?: NarrationWords } {
   try {
     const wire = wirePlanSchema.safeParse(JSON.parse(text));
     if (!wire.success)
@@ -90,7 +110,17 @@ function decode(text: string, idea: Idea): ReturnType<typeof validatePlan> {
         visual: { ...visual, data: JSON.parse(dataJson) as unknown },
       };
     });
-    return validatePlan({ ...wire.data, scenes }, idea);
+    const checked = validatePlan({ ...wire.data, scenes }, idea);
+    if (!checked.issues.some(({ code }) => code === "NARRATION_WORD_COUNT"))
+      return checked;
+    const byScene = scenes.map((scene) => countSceneWords(scene));
+    return {
+      ...checked,
+      narrationWords: {
+        total: byScene.reduce((sum, count) => sum + count, 0),
+        byScene,
+      },
+    };
   } catch {
     return { issues: [{ path: "scenes", code: "INVALID_JSON" }] };
   }
@@ -103,8 +133,9 @@ export function generateStoryboard(
 ): Promise<Outcome> {
   return runStoryboardPlanner(config, idea, {
     deadline,
-    instructions: `Plan an accurate 60–90 second educational explainer for the saved idea. ${planRequirements}`,
+    instructions: generationInstructions,
     input: {},
+    initialTimeoutMs: 40_000,
   });
 }
 
@@ -116,13 +147,16 @@ export async function runStoryboardPlanner(
     instructions: string;
     input: Record<string, unknown>;
     validateCandidate?: (plan: Plan) => Issue[];
+    initialTimeoutMs?: number;
   },
 ): Promise<Outcome> {
-  let repair: { previous: string; issues: Issue[] } | undefined;
+  let repair: Repair | undefined;
   for (let attempt = 0; attempt < 2; attempt += 1) {
     const remaining = options.deadline.getTime() - Date.now();
     if (remaining <= 0)
       return { state: "unknown", errorCode: "PROVIDER_OUTCOME_UNKNOWN" };
+    const timeout =
+      attempt === 0 ? (options.initialTimeoutMs ?? 30_000) : 30_000;
     let completed: string;
     try {
       const response = await fetch(
@@ -135,7 +169,7 @@ export async function runStoryboardPlanner(
             "Content-Type": "application/json",
             "x-goog-api-key": config.key,
           },
-          signal: AbortSignal.timeout(Math.min(30_000, remaining)),
+          signal: AbortSignal.timeout(Math.min(timeout, remaining)),
           body: JSON.stringify({
             systemInstruction: { parts: [{ text: options.instructions }] },
             contents: [
@@ -201,7 +235,11 @@ export async function runStoryboardPlanner(
         };
       }
     }
-    repair = { previous: completed, issues: issues.slice(0, 30) };
+    repair = {
+      previous: completed,
+      issues: issues.slice(0, 30),
+      ...(checked.narrationWords && { narrationWords: checked.narrationWords }),
+    };
   }
   return {
     state: "failed",

@@ -11,7 +11,7 @@ npm ci
 npm run dev
 ```
 
-Open [localhost:3000](http://localhost:3000). The landing page and process liveness endpoint start without environment variables. Sign-in and the private dashboard require the database and auth setup below.
+Open [localhost:3000](http://localhost:3000). The landing page, public API explainer, and process liveness endpoint work without environment variables. Sign-in and the private dashboard require the database and auth setup below.
 
 ## Database foundation
 
@@ -22,7 +22,7 @@ npm run db:setup
 npm run db:check
 ```
 
-`db:setup` applies the base migrations through `012-generation-jobs`. With `VIDEO_RENDER_MODE=local`, it also applies migrations 013–014. Migration 009 updates the `storyboards` validator and migration 013 updates `generationJobs`. The operator needs `collMod` on those collections for the initial upgrades. Setup can be rerun after an interruption. `db:check` and `/api/readiness` verify the schemas using runtime credentials.
+`db:setup` applies the base migrations through `012-generation-jobs`, `015-instagram-connections`, `018-publishing`, and `019-scheduling`. With `VIDEO_RENDER_MODE=local`, it also applies migrations 013–014. Migration 009 updates the `storyboards` validator and migration 013 updates `generationJobs`. Migration 019 updates the `publishIntents` validator. The operator needs `collMod` on those collections for the initial upgrades. Setup can be rerun after an interruption. `db:check` and `/api/readiness` verify the schemas using runtime credentials.
 
 Set `MONGODB_TEST_URI` to an isolated replica set with permission to create and drop temporary databases, then run `npm run db:test`. The tests generate a separate database name for each run.
 
@@ -119,6 +119,22 @@ Use the runtime MongoDB connection and a dedicated hosted Better Auth secret fro
 Use Secret Manager for the Gemini and ElevenLabs keys and the R2 access key pair. Configure the R2 account and bucket separately from the signed `MEDIA_GATEWAY_URL`. For hosted preflight dispatch, store `INNGEST_EVENT_KEY` and `INNGEST_SIGNING_KEY` for the same Inngest environment in Secret Manager. Set `INNGEST_SERVE_ORIGIN` to the HTTPS origin used for sync and `INNGEST_SERVE_PATH` to `/api/inngest`. Confirm that the sync registers both generation preflight and scheduled queue maintenance. [Inngest keys](https://www.inngest.com/docs/platform-and-operations/keys-and-access) · [Inngest app sync](https://www.inngest.com/docs/platform-and-operations/apps-and-syncs)
 
 The separate render image uses Chromium and the existing queue worker. Build it with `Dockerfile.render` through `cloudbuild.render.yaml` and deploy to a Cloud Run worker pool with zero instances during configuration. The worker needs MongoDB, R2, and ElevenLabs runtime credentials. Render execution requires enabling the render mode in the app and worker and assigning capacity to the pool. [Cloud Run worker pools](https://docs.cloud.google.com/run/docs/managing/workerpools)
+
+## Instagram account connection
+
+Open **Settings → Instagram connection** to connect a Creator or Business account. Apply migration 015 with `npm run db:setup`. In Meta's Instagram Login settings, register the HTTPS studio origin followed by `/api/instagram/callback`. Configure the Instagram App ID and store the app secret and a dedicated 32-byte hex token-encryption key in Secret Manager. Set `INSTAGRAM_REDIRECT_URI` when the Meta registration uses a trailing slash. The API requests profile and publishing permissions during consent. F18 supports account authorization and disconnect. [Meta Login setup](https://developers.facebook.com/documentation/instagram-platform/instagram-api-with-instagram-login/business-login)
+
+Run `node --conditions=react-server --test apps/web/tests/instagram.integration.test.ts` with a disposable `MONGODB_TEST_URI` for the provider fixture and connection ownership checks.
+
+### Immediate Instagram publishing
+
+With publishing enabled, **Post now** appears on an approved Video Review version. VidExplain saves the confirmed Instagram account and caption, and displays the Reel link when Meta provides it. Authentication failures can pause an attempt until the same account reconnects. A submission with an uncertain result enters read-only reconciliation.
+
+Use `npm run db:setup` to install migrations 018–019 alongside the existing Instagram and video review schemas. Leave `INSTAGRAM_PUBLISH_ENABLED=0` until the development environment is ready. A publishing deployment uses the existing private `MEDIA_GATEWAY_URL` and `MEDIA_SERVICE_SECRET`, its own `INSTAGRAM_PUBLISH_SCHEDULER_SECRET`, and `INSTAGRAM_PUBLISH_ENABLED=1`. Configure a minute scheduler to send an empty `POST /api/internal/publish-tick` with its bearer secret. This advances delivery when the browser is closed and works independently of the renderer.
+
+Run `node --conditions=react-server --test apps/web/tests/publishing.integration.test.ts` with a disposable `MONGODB_TEST_URI` to exercise the publication lifecycle with a mocked Meta provider.
+
+Choose **Schedule** in Video Review to confirm the local time and timezone for an approved Reel. The project library shows the earliest scheduled Reel and links to its publication. You can edit it before the worker claims it. If the delivery window expires, confirm a new time in Video Review.
 
 ## Application structure
 
