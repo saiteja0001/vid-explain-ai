@@ -6,7 +6,7 @@ This file tracks implementation and verification in videxplain ai. The feature I
 
 ## Current checkpoint
 
-**F22 development acceptance is in progress.** Live Instagram connection and immediate delivery passed for `@videxplains`. Tagged sign-in and private playback, two-account isolation, hosted worker recovery, and five render timings passed. The scheduled Reel, the bicycle-brake topic-only retest, and the full PRD quality evaluation remain open. [F22 verification](#f22-verification)
+**F22 development acceptance is in progress.** Live Instagram connection and immediate delivery passed for `@videxplains`. Cloud Scheduler is active, and the first scheduled Reel is queued for December 9 at noon IST. The bicycle-brake topic-only retest and full PRD quality evaluation remain open. [F22 verification](#f22-verification)
 
 ## How this document is maintained
 
@@ -38,8 +38,8 @@ This file tracks implementation and verification in videxplain ai. The feature I
 | F16 | Video and caption revisions | Done | Verified a hosted caption revision that reused the original narration, preserved the selected version and approval, and ran without a speech key. [F16 verification](#f16-verification) |
 | F17 | Personal preferences | Done locally | Verified preference persistence, save recovery, and the voice snapshot for new projects. [F17 verification](#f17-verification) |
 | F18 | Instagram account connection | Live connect verified | Unified Login connected `@videxplains` and saved its encrypted grant. The hosted reconnect and disconnect routes passed with a disposable grant. A second live Meta consent cycle remains open. [F18 verification](#f18-verification) |
-| F19 | Immediate Instagram publishing | Live test passed | Published the approved discount Reel through the hosted private media gateway and verified the result with Meta. Continuous scheduler operation is pending. [F19 verification](#f19-verification) |
-| F20 | Instagram scheduling | Staged | The OIDC scheduler identity and preview are ready, and the second private video passed storage verification. A signed live tick and a scheduled Reel still need acceptance. [F20 verification](#f20-verification) |
+| F19 | Immediate Instagram publishing | Live test passed | Published the approved discount Reel through the hosted private media gateway and verified the result with Meta. The minute scheduler has passed a signed live tick. [F19 verification](#f19-verification) |
+| F20 | Instagram scheduling | Live schedule queued | The OIDC scheduler is active on the canonical app. The approved book-count Reel is scheduled for December 9 at noon IST. Timed Meta delivery remains to be verified. [F20 verification](#f20-verification) |
 | F21 | Cinema homepage and responsive polish | Done locally | Built the responsive Stitch landing page with hero motion and real sample playback. [F21 verification](#f21-verification) |
 | F22 | Internal acceptance and deployment | Partial | Staged browser sign-in, private playback, project isolation, worker recovery, and render benchmarks passed. Remaining work includes topic-only browser acceptance, the PRD quality evaluation, and approved Meta test posts. [F22 verification](#f22-verification) |
 
@@ -71,7 +71,7 @@ The F00–F22 backlog tracks feature milestones. The lettered checkpoints below 
 | F20a | Choose and confirm a time | Done locally | Added exact-version approval, saved timezone defaults, daylight-saving validation, and tab recovery. [F20 verification](#f20-verification) |
 | F20b | Dispatch when due | Done locally | Migration 019 preserves F19 rows. The existing publisher claims at the due time and stops pre-submission work after the delivery window. [F20 verification](#f20-verification) |
 | F20c | Manage scheduled posts | Done locally | Added rescheduling, cancellation, immutable approval history, and the Scheduled library filter with the next Reel. [F20 verification](#f20-verification) |
-| F20d | Hosted scheduling acceptance | Staged | Cloud Run readiness passed and unsigned ticks were rejected. The first scheduled video is ready for review. Scheduler activation and timed delivery await exact approval. [F20 verification](#f20-verification) |
+| F20d | Hosted scheduling acceptance | Live schedule queued | Readiness and signed Scheduler ticks passed. The first Reel's exact video, caption, account, and noon IST delivery time are pinned. Timed Meta delivery remains to be verified. [F20 verification](#f20-verification) |
 | F21a | Homepage layout | Done locally | Matched the Stitch landing hierarchy and added working sample, workflow, and sign-in links. [F21 verification](#f21-verification) |
 | F21b | Playable explainer | Done locally | Added the supplied API explainer, a still from the video, and 24 selectable English captions. [F21 verification](#f21-verification) |
 | F21c | Motion and accessibility | Done locally | Added a brief request animation with reduced-motion support and keyboard-accessible playback controls. [F21 verification](#f21-verification) |
@@ -403,8 +403,10 @@ Video Review stores the confirmed local time, IANA timezone, UTC offset, and cal
 | --- | --- | --- |
 | Timezone, MongoDB, and delivery fixtures | [Publishing integration test](apps/web/tests/publishing.integration.test.ts) | Passed calendar validation, daylight-saving gaps and repeats, fractional offsets, minimum lead time, migration replay with legacy F19 data, owner isolation, no early claims, exact-key replacement, one final submit, expiry, cancellation, and reconnect recovery. |
 | Production build and HTTP smoke | `npm run check`, `npm run build`, disposable MongoDB, and a mocked Meta API | Passed authenticated scheduling, rescheduling, replay, the Scheduled library filter, linked publication history, no early delivery, and cancellation. |
-| Hosted acceptance | Development Cloud Run, private R2 gateway, and `@videxplains` | Migrations 018–019 are applied and immediate delivery passed. Cloud Scheduler activation and the first scheduled Reel remain open. |
-| Scheduler identity and deployment | Dedicated Cloud Scheduler service account and zero-traffic Cloud Run preview | The API and service identity are configured. OIDC unit tests rejected a wrong audience, subject, and expired token. The preview returned HTTP 200 for readiness and HTTP 404 for an unsigned tick. No authenticated tick has run. |
+| Hosted acceptance | Development Cloud Run, private R2 gateway, and `@videxplains` | Migrations 018–019 are applied and immediate delivery passed. [Live Reel](#f22d-live-instagram-preflight) |
+| Scheduler identity and deployment | Dedicated Cloud Scheduler service account and zero-traffic Cloud Run preview | OIDC unit tests rejected a wrong audience, subject, and expired token. The preview returned HTTP 200 for readiness and HTTP 404 for an unsigned tick. |
+| Live scheduler | Cloud Scheduler `videxplain-instagram-publisher` and Cloud Run revision `videxplain-web-scheduler-oidc-db08` | The preview and canonical tick returned HTTP 200 with the dedicated OIDC identity. The minute job is enabled on the canonical endpoint. |
+| First live schedule | Approved 79-second book-count video for `@videxplains` | The Studio persisted `pub_d5a5ca9059fd1f3d7c71e6883dd62b36` in `scheduled` state for December 9 at noon IST, or `2026-12-09T06:30:00Z`. [Scheduled Reel](https://videxplain-web-361226363653.asia-south1.run.app/projects/prj_106178cde12c0a47c6d199f3f4105560/video?version=vid_dffb1d9e02bee33d32416eeb2333010d&publication=pub_d5a5ca9059fd1f3d7c71e6883dd62b36) |
 
 ## F21 implementation record
 
@@ -564,9 +566,9 @@ Verified the Studio approval for the exact private discount video, rechecked bot
 
 On December 8 at 4:14 p.m. IST, the approved **Find the price after a discount** video published to `@videxplains` through the temporary Cloud Run publishing revision. The worker processed only the approved intent. Meta confirmed the destination account, exact caption, `REELS` media type, and permalink. Live traffic returned to the previous revision, readiness passed, and the deployment template again has publishing disabled. [Live discount Reel](https://www.instagram.com/reel/Dgr0QrThNLN/)
 
-Approved the three-scene **Compare three months of data** storyboard in the connected Studio and rendered its private 79-second MP4 and captions from verified matching narration. Both private objects passed checksum checks. Video review and approval of the proposed December 9 noon IST Reel with its exact caption are pending. [Review the scheduled Reel video](https://videxplain-web-361226363653.asia-south1.run.app/projects/prj_106178cde12c0a47c6d199f3f4105560/video?version=vid_dffb1d9e02bee33d32416eeb2333010d)
+Approved the three-scene **Compare three months of data** storyboard in the connected Studio and rendered its private 79-second MP4 and captions from verified matching narration. Both private objects passed checksum checks. The Studio saved exact visual review approval, and the user approved the caption and December 9 noon IST schedule for `@videxplains`. [Scheduled Reel](https://videxplain-web-361226363653.asia-south1.run.app/projects/prj_106178cde12c0a47c6d199f3f4105560/video?version=vid_dffb1d9e02bee33d32416eeb2333010d&publication=pub_d5a5ca9059fd1f3d7c71e6883dd62b36)
 
-Prepared hosted rendering on the existing Cloud Run render pool with provider references unchanged and zero instances. Activating a continuous worker awaits approval of its running cost. The canonical web revision continues serving the live app with rendering and publishing disabled. The scheduler preview uses a separate zero-traffic revision.
+Prepared hosted rendering on the existing Cloud Run render pool with provider references unchanged and zero instances. Activating a continuous worker awaits approval of its running cost. The canonical web revision now serves authenticated publishing ticks with rendering disabled.
 
 ## Earlier evidence
 
@@ -620,3 +622,4 @@ The desktop and mobile Stitch screens are the design reference for future UI sli
 | 2026-12-08 | F22b1, F22c | Confirmed the daily Gemini request limit and checked caption timing against eight existing exports | [Quality evaluation](#f22c-quality-evaluation) |
 | 2026-12-08 | F22d | Verified the hosted Instagram handoff and prepared two private Reel candidates for approval | [Instagram preflight](#f22d-live-instagram-preflight) |
 | 2026-12-08 | F18d, F20d | Verified hosted Instagram connection controls with a disposable grant, staged the dedicated OIDC scheduler, and prepared the first scheduled video | [Instagram preflight](#f22d-live-instagram-preflight) |
+| 2026-12-08 | F20d | Activated and verified the live minute scheduler and queued the first approved scheduled Reel | [F20 verification](#f20-verification) |
