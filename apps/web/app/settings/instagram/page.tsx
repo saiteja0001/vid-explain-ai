@@ -19,6 +19,7 @@ const outcomes: Record<string, string> = {
   invalid_state: "This connection attempt expired or changed. Start again.",
   permissions_denied: "Reconnect and grant the required Instagram permissions.",
   ineligible: "Use an Instagram Creator or Business account.",
+  multiple_accounts: "Reconnect and select just one Instagram account.",
   account_conflict:
     "This Instagram account is already connected to a VidExplain workspace.",
   provider_error: "Instagram could not complete the connection. Try again.",

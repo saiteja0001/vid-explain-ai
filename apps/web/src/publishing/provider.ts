@@ -1,5 +1,8 @@
 import { z } from "zod";
-import type { InstagramConfig } from "../instagram/config.ts";
+import {
+  type InstagramConfig,
+  instagramGraphOrigin,
+} from "../instagram/config.ts";
 import { boundedBody } from "../projects/providers.ts";
 
 const id = z.string().regex(/^\d{1,100}$/);
@@ -27,9 +30,10 @@ export class PublishProviderError extends Error {
 }
 
 export function instagramPublisher(config: InstagramConfig, send = fetch) {
+  const graph = `${instagramGraphOrigin(config)}/${config.version}`;
   async function json(path: string, token: string, body?: URLSearchParams) {
     const response = await send(
-      `https://graph.instagram.com/${config.version}/${path}`,
+      `${graph}/${path}`,
       {
         method: body ? "POST" : "GET",
         headers: { Authorization: `Bearer ${token}` },

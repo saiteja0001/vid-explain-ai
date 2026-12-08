@@ -1,12 +1,12 @@
 # videxplain ai project status
 
-Last updated December 7, 2026 (Asia/Kolkata).
+Last updated December 8, 2026 (Asia/Kolkata).
 
 This file tracks implementation and verification in videxplain ai. The feature IDs follow the reference project. [Reference status](https://github.com/akshaymarch7/namaste-video-ai/blob/dfe1883214f5e293658d7bf599bc6824df17931c/PROJECT_STATUS.md)
 
 ## Current checkpoint
 
-**F22 development acceptance is in progress.** Tagged sign-in and private browser playback, two-account isolation, hosted worker recovery, and five render timings passed. Two topic-only drafts passed the complete browser flow on the revised planner. The bicycle-brake retest hit a provider limit. Live Instagram acceptance follows explicit approval of each test Reel. [F22 verification](#f22-verification)
+**F22 development acceptance is in progress.** Live Instagram connection and immediate delivery passed for `@videxplains`. Tagged sign-in and private playback, two-account isolation, hosted worker recovery, and five render timings passed. The scheduled Reel, the bicycle-brake topic-only retest, and the full PRD quality evaluation remain open. [F22 verification](#f22-verification)
 
 ## How this document is maintained
 
@@ -37,9 +37,9 @@ This file tracks implementation and verification in videxplain ai. The feature I
 | F15 | Video review and export | Done | Verified hosted private playback, MP4/VTT downloads, version selection, and exact approval. [F15 verification](#f15-verification) |
 | F16 | Video and caption revisions | Done | Verified a hosted caption revision that reused the original narration, preserved the selected version and approval, and ran without a speech key. [F16 verification](#f16-verification) |
 | F17 | Personal preferences | Done locally | Verified preference persistence, save recovery, and the voice snapshot for new projects. [F17 verification](#f17-verification) |
-| F18 | Instagram account connection | Partial | Direct Instagram Login and Settings are implemented. Live Meta authorization is pending. [F18 verification](#f18-verification) |
-| F19 | Immediate Instagram publishing | Partial | Implemented exact-version approval, private delivery to Meta, and uncertainty recovery. Hosted activation and a live Reel are pending. [F19 verification](#f19-verification) |
-| F20 | Instagram scheduling | Partial | Implemented and verified locally. Hosted migration, scheduler activation, and a live scheduled Reel are pending. [F20 verification](#f20-verification) |
+| F18 | Instagram account connection | Live connect verified | Unified Login connected `@videxplains` and saved its encrypted grant. Hosted reconnect and disconnect remain to be tested on a separate Instagram account. [F18 verification](#f18-verification) |
+| F19 | Immediate Instagram publishing | Live test passed | Published the approved discount Reel through the hosted private media gateway and verified the result with Meta. Continuous scheduler operation is pending. [F19 verification](#f19-verification) |
+| F20 | Instagram scheduling | Partial | Implemented and verified locally. Hosted migrations are applied. Scheduler activation and a live scheduled Reel are pending. [F20 verification](#f20-verification) |
 | F21 | Cinema homepage and responsive polish | Done locally | Built the responsive Stitch landing page with hero motion and real sample playback. [F21 verification](#f21-verification) |
 | F22 | Internal acceptance and deployment | Partial | Staged browser sign-in, private playback, project isolation, worker recovery, and render benchmarks passed. Remaining work includes topic-only browser acceptance, the PRD quality evaluation, and approved Meta test posts. [F22 verification](#f22-verification) |
 
@@ -63,25 +63,25 @@ The F00–F22 backlog tracks feature milestones. The lettered checkpoints below 
 | F18a | Instagram storage and configuration | Done | Migration 015 applied to development Atlas. Runtime schema verification passed. [F18 verification](#f18-verification) |
 | F18b | Connect and reconnect | Done locally | Verified provider results, session-bound state, replay prevention, token encryption, and destination changes with fixtures. [F18 verification](#f18-verification) |
 | F18c | Settings and disconnect | Done locally | Added the Settings screen and verified owner isolation, connection conflicts, and disconnect recovery with fixtures. [F18 verification](#f18-verification) |
-| F18d | Hosted Instagram acceptance | Partial | Cloud Run deployment and hosted cancellation passed. Verify live Meta authorization, reconnect, and disconnect with an eligible test account. [F18 verification](#f18-verification) |
+| F18d | Hosted Instagram acceptance | Partial | Cloud Run handoff, cancellation, and live authorization for `@videxplains` passed. Test hosted reconnect and disconnect with a separate eligible account. [F18 verification](#f18-verification) |
 | F19a | Review and confirm | Done locally | Added Post now to Video Review with the exact version, connected account, caption, and saved request recovery. [F19 verification](#f19-verification) |
 | F19b | Private delivery to Meta | Done locally | Added migration 018, temporary ingest grants, and a background publisher with a dedicated scheduler endpoint. [F19 verification](#f19-verification) |
 | F19c | Progress and recovery | Done locally | Added publish status, attempt isolation, cancellation, safe retry, and read-only reconciliation after an uncertain submission. [F19 verification](#f19-verification) |
-| F19d | Hosted publishing acceptance | Partial | Development fixtures cover the delivery lifecycle. Verify Meta consent, deploy with the scheduler, and publish one separately approved test Reel. [F19 verification](#f19-verification) |
+| F19d | Hosted publishing acceptance | Live test passed | The exact approved video and caption published to `@videxplains`, and Meta confirmed the Reel and permalink. [Live Reel verification](#f22d-live-instagram-preflight) |
 | F20a | Choose and confirm a time | Done locally | Added exact-version approval, saved timezone defaults, daylight-saving validation, and tab recovery. [F20 verification](#f20-verification) |
 | F20b | Dispatch when due | Done locally | Migration 019 preserves F19 rows. The existing publisher claims at the due time and stops pre-submission work after the delivery window. [F20 verification](#f20-verification) |
 | F20c | Manage scheduled posts | Done locally | Added rescheduling, cancellation, immutable approval history, and the Scheduled library filter with the next Reel. [F20 verification](#f20-verification) |
-| F20d | Hosted scheduling acceptance | Partial | Fixtures verify time conversion, migration replay, and delivery races. Live acceptance follows the first approved Post now test. [F20 verification](#f20-verification) |
+| F20d | Hosted scheduling acceptance | Partial | Fixtures verify time conversion, migration replay, and delivery races. Immediate live delivery passed. Scheduler activation and an approved scheduled Reel are pending. [F20 verification](#f20-verification) |
 | F21a | Homepage layout | Done locally | Matched the Stitch landing hierarchy and added working sample, workflow, and sign-in links. [F21 verification](#f21-verification) |
 | F21b | Playable explainer | Done locally | Added the supplied API explainer, a still from the video, and 24 selectable English captions. [F21 verification](#f21-verification) |
 | F21c | Motion and accessibility | Done locally | Added a brief request animation with reduced-motion support and keyboard-accessible playback controls. [F21 verification](#f21-verification) |
 | F21d | Cross-device acceptance | Done locally | Passed a clean production build, desktop and mobile Chrome checks, and the Studio regression suite. [F21 verification](#f21-verification) |
 | F22a | Current development release | Staged | Applied migrations 018–019, staged the current build, and verified sign-in at the tagged browser address. The release has zero default traffic. [F22 verification](#f22-verification) |
 | F22b | Two-account creator acceptance | Partial | Hosted sign-in, owner isolation, command replay, exact approvals, worker recovery, and tagged private playback passed. A storyboard planned from a saved narration reached private review and export on the acceptance revision. [F22 verification](#f22-verification) |
-| F22b1 | Topic-only storyboard planning | Partial | RAM versus storage and thermostat feedback reached exact approval and reopened in Chrome on `storyboard-v3`. Separate current-prompt bicycle-brake retests hit a provider limit after an earlier approval with `storyboard-v2`. [Planner verification](#f22b-topic-only-storyboard-planning) |
+| F22b1 | Topic-only storyboard planning | Partial | RAM versus storage and thermostat feedback reached exact approval and reopened in Chrome on `storyboard-v3`. The latest hosted bicycle-brake retest returned `PROVIDER_UNAVAILABLE`. [Planner verification](#f22b-topic-only-storyboard-planning) |
 | F22b2 | Tagged private browser playback | Complete | The dedicated Cloudflare Worker played a private MP4 and served a checksum-matched download in Chrome. A second account was denied a playback grant. [Preview media verification](#f22b-preview-media-gateway) |
-| F22c | Hosted generation benchmarks | Partial | Five fixture render timings and a technical audit of six existing exports are recorded. Median time to review was 196 seconds and sample p95 was 208 seconds. The live PRD topic evaluation awaits provider capacity. [Quality evaluation](#f22c-quality-evaluation) |
-| F22d | Live Instagram acceptance | Pending approval | Verify live consent, then one approved immediate Reel and one separately approved scheduled Reel. [F22 verification](#f22-verification) |
+| F22c | Hosted generation benchmarks | Partial | Five benchmark timings and an export and caption sync audit of eight exports across seven topics are recorded. Benchmark median time to review was 196 seconds and sample p95 was 208 seconds. The live PRD topic evaluation awaits provider capacity. [Quality evaluation](#f22c-quality-evaluation) |
+| F22d | Live Instagram acceptance | Immediate Reel verified | Published the approved 87.23-second discount Reel to `@videxplains`. Meta verified the account, caption, Reel type, and permalink. [Live Reel verification](#f22d-live-instagram-preflight) |
 
 ## F01 implementation record
 
@@ -378,7 +378,7 @@ The Settings connection opens direct Instagram Login for Professional accounts. 
 | Build and storage | `npm run check`, `npm run build`, migration 015 and runtime schema verification | Passed. Migration replay also passed on disposable MongoDB. |
 | Provider and connection fixtures | `apps/web/tests/instagram.integration.test.ts` | Passed scope checks, state expiry and replay, session and owner isolation, destination changes, credential encryption, and disconnect recovery. |
 | Production HTTP fixture | Built Next.js preview, two synthetic studio accounts, disposable MongoDB, and mocked Meta responses | Passed Settings, sign-in guards, connect, callback replay and session mismatch, cancellation, and disconnect recovery. |
-| Hosted acceptance smoke | Cloud Run revision `videxplain-web-00009-zxx`, Secret Manager, and an invited test studio account | Passed readiness, Settings, authorization URL and exact callback, cancellation, and signed-out guards. The temporary studio account was disabled. Live Meta authorization remains pending. |
+| Hosted acceptance smoke | Cloud Run, Secret Manager, and an invited test Studio account | Passed readiness, Settings, authorization URL, exact callback, cancellation, and signed-out guards. Live Meta authorization succeeded for `@videxplains`. [Live connection](#f22d-live-instagram-preflight) |
 
 ## F19 implementation record
 
@@ -390,7 +390,7 @@ Post now lives on the current Video Review page. The app fixes the exact approve
 | --- | --- | --- |
 | MongoDB and Meta fixtures | [Publishing integration test](apps/web/tests/publishing.integration.test.ts) | Passed approval and owner checks, command replay, ingest expiry, concurrent dispatch, one final submit, revoked access, account changes, and read-only reconciliation after disconnect. |
 | Production build and HTTP smoke | `npm run check`, `npm run build`, disposable MongoDB, and a mocked Meta API | Passed signed-in Video Review, origin protection, idempotent replay, scheduler authentication, and the published Reel link. |
-| Hosted acceptance | Development Cloud Run, private R2 gateway, and `@videxplains` | Pending live consent, migration 018, independent scheduler activation, and approval of one exact video and caption. |
+| Hosted acceptance | Development Cloud Run, private R2 gateway, and `@videxplains` | Migration 018 is applied. Meta verified the first approved host-delivered Reel. [Live Reel](#f22d-live-instagram-preflight) |
 
 ## F20 implementation record
 
@@ -402,7 +402,7 @@ Video Review stores the confirmed local time, IANA timezone, UTC offset, and cal
 | --- | --- | --- |
 | Timezone, MongoDB, and delivery fixtures | [Publishing integration test](apps/web/tests/publishing.integration.test.ts) | Passed calendar validation, daylight-saving gaps and repeats, fractional offsets, minimum lead time, migration replay with legacy F19 data, owner isolation, no early claims, exact-key replacement, one final submit, expiry, cancellation, and reconnect recovery. |
 | Production build and HTTP smoke | `npm run check`, `npm run build`, disposable MongoDB, and a mocked Meta API | Passed authenticated scheduling, rescheduling, replay, the Scheduled library filter, linked publication history, no early delivery, and cancellation. |
-| Hosted acceptance | Development Cloud Run, private R2 gateway, and `@videxplains` | Pending live consent, migrations 018–019, scheduler activation, and approved immediate and scheduled test Reels. |
+| Hosted acceptance | Development Cloud Run, private R2 gateway, and `@videxplains` | Migrations 018–019 are applied and immediate delivery passed. Cloud Scheduler activation and the first scheduled Reel remain open. |
 
 ## F21 implementation record
 
@@ -484,6 +484,12 @@ The zero-traffic revision `videxplain-web-f22-plan-07190521` uses Gemini 3.6 Fla
 
 A separate bicycle-brake retest from the browser used a new topic-only draft and replayed the failed request receipt without a second provider call. Gemini returned `PROVIDER_LIMIT` again in one second. F22b1 remains open on the staged prompt.
 
+Gemini 3.1 Flash-Lite and Gemini 3.5 Flash-Lite both returned HTTP 503 on a bounded bicycle-brake probe with the staged prompt. Both probes stopped before storyboard validation. The tagged preview uses the existing Gemini 3.6 Flash configuration.
+
+On December 8, Chrome again returned `PROVIDER_LIMIT` for a fresh bicycle-brake draft. A minimal request with the development Gemini configuration returned HTTP 429 and identified `GenerateRequestsPerDayPerProjectPerModel-FreeTier` with a daily limit of 20 requests for Gemini 3.6 Flash. The next daily quota reset was due at 1:30 p.m. IST on December 8. Budget subsequent live quality batches by provider calls, including any repair calls. [Gemini rate limits](https://aistudio.google.com/docs/rate-limits)
+
+A fresh two-account hosted retest passed sign-in, origin enforcement, draft reload, and account isolation. Generation for the bicycle-brake topic returned `PROVIDER_UNAVAILABLE` before a candidate was saved.
+
 ### F22b preview media gateway
 
 The tagged preview uses a dedicated Cloudflare Worker and a separate versioned signing credential for its authenticated callbacks. The Worker accepted the tag's browser origin and returned HTTP 404 for the canonical and foreign origins. In Chrome, the owner played a private 63.7-second 1080-pixel-wide MP4 from the development bucket and retrieved the entire attachment with a matching SHA-256 checksum. The second invited account received HTTP 404 when requesting a playback grant. [Tagged development preview](https://f22-preview---videxplain-web-id4iaa3nmq-el.a.run.app)
@@ -509,7 +515,52 @@ Also exercise a broad request, contradictory instructions, a request that depend
 
 Reviewed six previously rendered exports across five topics. The set covers bicycle brakes, RAM versus storage, binary search, butterfly life cycle, and two thermostat versions. Each private MP4 and VTT matched its stored checksum. All six MP4s used 1080×1920 H.264 video at 30 fps with AAC audio, and their durations ranged from 66.4 to 74.2 seconds. All 215 VTT cues were within the video duration, had no temporal overlap, and together matched the approved narration text. The audio scan found no intervals of at least 1.5 seconds below −40 dB.
 
-Reviewed each narration transcript and three sampled frames per export. The sample frames kept captions clear of titles and diagram labels. The benchmark fixtures exercised basic labels and flows. The full 20-topic run, continuous motion and caption synchronization review, and spoken pronunciation and intelligibility checks remain open.
+Reviewed each narration transcript and three sampled frames per export. The sample frames kept captions clear of titles and diagram labels. The benchmark fixtures exercised basic labels and flows. The full 20-topic run, continuous playback review, and spoken pronunciation and intelligibility checks remain open.
+
+#### Numeric storyboard fixtures
+
+Approved two reviewed storyboards through the existing version approval command and ran them concurrently with the hosted renderer. Replaying generation returned the same job for each fixture. These timings start at generation submission with the storyboard already approved.
+
+| Fixture | Checked result | Export length | Time to review |
+| --- | --- | ---: | ---: |
+| Three-month book counts | Counts of 12, 18, and 15 books, an average of 15, and a range of 6 | 79.0 s | 223 s |
+| Percentage discount | A 25% discount on ₹1,200 saves ₹300 and leaves ₹900 to pay | 87.2 s | 244 s |
+
+Both private MP4 and VTT pairs matched their stored checksums. Both MP4s used 1080×1920 H.264 at 30 fps with AAC audio. All 76 caption cues were within the corresponding video duration, had no temporal overlap, and reproduced the approved narration text, including written numbers and percentages. Three sampled frames per video showed readable numerical labels and rupee symbols with space between the captions and comparison cards. Both audio tracks passed the 1.5-second silence check at −40 dB. Full playback and listening review, the bar-chart visualization case, and the live topic-to-storyboard evaluation remain open.
+
+#### Caption timing and exported audio
+
+On December 8, verified the checksums of eight existing MP4 and VTT pairs and reconstructed all 291 caption cues from the saved speech alignments. The reconstructed VTT files matched the exports byte for byte. Compared two audio segments per scene from each saved narration clip with the decoded MP4 audio. All 48 best waveform matches landed at the expected position at the 8 kHz comparison resolution. Continuous visual review and listening for pronunciation and intelligibility remain open.
+
+### F22d live Instagram preflight
+
+On December 8, the canonical hosted app issued the Instagram authorization URL with its matching callback and both requested permissions. Instagram returned an HTTP 302 handoff. A different signed-in studio account could not claim the test state, and the initiating account recovered a cancelled attempt. The preview shares the canonical app's Instagram app identifier, token encryption key reference, and development database. Use the canonical host for account consent because its configured callback matches its origin. [Instagram settings](https://videxplain-web-361226363653.asia-south1.run.app/settings/instagram)
+
+Verified migrations 015, 018, and 019 and passed six local tests with mocked Meta responses, including scheduling boundaries and uncertain-delivery recovery. The development database had no saved connection for `@videxplains` and no publish intents. Prepared checksum-pinned private video candidates for the percentage-discount and three-month book-count Reels. Account consent and approval of the exact clips, captions, and timing remain open.
+
+Provisioned the dedicated scheduler signing credential in Google Secret Manager at version 1 and granted the web runtime access to that secret. Publishing is disabled and scheduler execution remains pending.
+
+Meta displayed `Invalid platform app` after sign-in on the direct Instagram Login flow. The Meta app now has Unified Login configuration `1660768952182374` and the canonical `/api/instagram/callback` URL is registered. The implementation uses the Meta authorization dialog, checks the system-user grant, and saves the selected account and encrypted credential. The production build and eight local integration tests passed. Instagram authorization and Reel delivery through the hosted Unified Login flow remain unverified. [Instagram configuration](README.md#instagram-account-connection)
+
+On December 8, Cloud Run revision `videxplain-web-ig-unified-db08a` was staged under the `instagram-unified` tag using the published `dev` source and the Unified Login changes. Health and readiness returned HTTP 200. A signed-out Instagram callback returned HTTP 303 with `session_required`. A disposable signed-in studio account received the Meta Unified Login URL with configuration `1660768952182374` and the registered canonical callback. Simulated cancellation returned to Instagram Settings, and the test account was disabled. [Cloud Build](https://console.cloud.google.com/cloud-build/builds;region=asia-south1/4935a253-6d54-4fbd-ae7e-1bdaba8defa3?project=361226363653)
+
+After approval, the same revision received 100% of canonical traffic. The live health and readiness endpoints returned HTTP 200. A fresh disposable studio account verified the Unified Login handoff, exact configuration and callback, and cancellation on the canonical URL. The test account was disabled after verification. Publishing is disabled, and Meta consent for `@videxplains` is pending.
+
+After the live traffic switch, the user reached Meta Unified Login and reported `App not active`. Verify the login account's Meta app role and business portfolio access, or accept the Instagram Tester invitation for `@videxplains`. If an app administrator sees the same message, check the Meta App Dashboard and Alerts Inbox for a restriction or required action. [Meta app modes](https://developers.facebook.com/documentation/development/build-and-test/app-modes) · [Unified Login testing](https://developers.facebook.com/documentation/instagram-platform/instagram-api-with-unified-login/get-started)
+
+The user obtained a Meta access token and then completed consent from the live **Connect Instagram** button. A read-only database check confirmed a saved Unified Login connection for `@videxplains` with a current encrypted grant and zero publish intents for the account. Live Reel delivery awaits separate approval of the exact clip, caption, target account, and timing.
+
+The first Reel preflight confirmed that Meta recognizes the saved `@videxplains` account and reports 0 of 100 publishing slots used. The live publishing and video-review schemas passed verification, and there are zero queued publish intents. Both private QA exports match their saved checksums. The connected Studio has one project, `sample`, with no storyboard or video. Live rendering and publishing are disabled, and the render worker pool is at zero instances. Use an approved video produced in the connected Studio for the live acceptance test.
+
+Created **Find the price after a discount** as a separate private project in the connected Studio because `sample` already contains an Uber topic. Saved the validated three-scene storyboard as the project's working copy and verified the exact approval recorded in Studio. Preflight measured 1,133 narration characters, verified the render and review schemas, and confirmed sufficient included ElevenLabs credits. [Review the storyboard](https://videxplain-web-361226363653.asia-south1.run.app/storyboards/stb_629a46c10d358fb03267f3dc91d59076)
+
+After speech-credit confirmation, the first render stopped when the second narration object could not be verified in R2. The recovery render used checksum-verified narration for the identical storyboard and voice from the earlier QA render, with zero additional ElevenLabs requests. The Studio saved a private 87.23-second video and both the MP4 and VTT passed checksum verification. [Review the private video](https://videxplain-web-361226363653.asia-south1.run.app/projects/prj_8364e1caca469137a83bdb3ce2db9beb/video?version=vid_bd1a155ca4907ec2b0782f3ac8a87e6c)
+
+Verified the Studio approval for the exact private discount video, rechecked both media objects, and verified the publishing and scheduling schemas. The queue is empty. The proposed first live Reel is the approved discount video, posted immediately to `@videxplains` after separate approval of the caption and a temporary publishing rollout.
+
+On December 8 at 4:14 p.m. IST, the approved **Find the price after a discount** video published to `@videxplains` through the temporary Cloud Run publishing revision. The worker processed only the approved intent. Meta confirmed the destination account, exact caption, `REELS` media type, and permalink. Live traffic returned to the previous revision, readiness passed, and the deployment template again has publishing disabled. [Live discount Reel](https://www.instagram.com/reel/Dgr0QrThNLN/)
+
+Prepared the three-scene **Compare three months of data** storyboard in the connected Studio for scheduled delivery acceptance. The exact storyboard, video, caption, and time are reviewable approval steps for the second Reel. [Review the scheduled Reel storyboard](https://videxplain-web-361226363653.asia-south1.run.app/storyboards/stb_9c23b9d2282ac55195b2568b8cc02f7f)
 
 ## Earlier evidence
 
@@ -559,3 +610,6 @@ The desktop and mobile Stitch screens are the design reference for future UI sli
 | 2026-12-07 | F22a–c | Verified tagged browser sign-in, hosted render recovery, and five sequential and concurrent fixture timings | [F22 verification](#f22-verification) |
 | 2026-12-07 | F22b1–b2 | Verified private playback through the dedicated preview gateway and staged the revised topic-only planner | [F22 verification](#f22-verification) |
 | 2026-12-07 | F22b1, F22c | Rechecked the blocked storyboard topic, documented the tagged deployment, and audited six existing exports | [Quality evaluation](#f22c-quality-evaluation) |
+| 2026-12-07 | F22b1, F22c | Probed two alternative planner models and verified two numeric fixture exports | [Quality evaluation](#f22c-quality-evaluation) |
+| 2026-12-08 | F22b1, F22c | Confirmed the daily Gemini request limit and checked caption timing against eight existing exports | [Quality evaluation](#f22c-quality-evaluation) |
+| 2026-12-08 | F22d | Verified the hosted Instagram handoff and prepared two private Reel candidates for approval | [Instagram preflight](#f22d-live-instagram-preflight) |

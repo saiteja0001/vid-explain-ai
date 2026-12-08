@@ -88,7 +88,7 @@ export function connection(request: Request) {
           data: await readConnection(
             db,
             owner,
-            provider?.appId,
+            provider ?? undefined,
             Boolean(publishingConfig(config.origin)),
           ),
           meta: { requestId },

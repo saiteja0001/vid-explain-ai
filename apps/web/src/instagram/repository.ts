@@ -1,5 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { type Db, MongoServerError } from "mongodb";
+import { z } from "zod";
 import { HttpError } from "../http.ts";
 import { transaction } from "../jobs/repository.ts";
 import { base, getProject, hash } from "../projects/repository.ts";
@@ -7,11 +8,13 @@ import {
   countConnectionIntents,
   pauseConnectionIntents,
 } from "../publishing/store.ts";
-import { encryptToken, type InstagramConfig } from "./config.ts";
-import type {
-  exchangeInstagramCode,
-  InstagramAccount,
-} from "./provider.ts";
+import {
+  decryptToken,
+  encryptToken,
+  type InstagramConfig,
+  instagramCredentialId,
+} from "./config.ts";
+import type { InstagramAccount, InstagramGrant } from "./provider.ts";
 
 type Base = ReturnType<typeof base>;
 type Connection = Base & {
@@ -48,17 +51,42 @@ const commands = (db: Db) =>
 const configHash = (config: InstagramConfig) =>
   hash(
     JSON.stringify([
-      config.appId,
+      instagramCredentialId(config),
       config.redirect,
       config.version,
       config.keyId,
     ]),
   );
 const expiresSoonMs = 7 * 86_400_000;
+const unifiedCredential = z.tuple([
+  z.string().min(1),
+  z.string().regex(/^\d{1,100}$/),
+]);
+
+function openCredential(config: InstagramConfig, row: Connection) {
+  if (!row.encryptedToken || row.appId !== instagramCredentialId(config))
+    throw new Error("Instagram connection credential unavailable.");
+  const plaintext = decryptToken(
+    config,
+    row.ownerId,
+    row._id,
+    row.encryptedToken,
+  );
+  if (!config.configurationId) return { token: plaintext };
+  const [token, businessId] = unifiedCredential.parse(JSON.parse(plaintext));
+  return { token, businessId };
+}
+
+export function connectionAccessToken(
+  config: InstagramConfig,
+  row: Connection,
+) {
+  return openCredential(config, row).token;
+}
 
 function view(
   row: Connection,
-  appId?: string,
+  config?: InstagramConfig,
   publishingEnabled = false,
   pendingIntentCount = 0,
 ) {
@@ -70,14 +98,19 @@ function view(
           type: row.accountType,
         }
       : null;
-  const remaining = (row.expiresAt?.getTime() ?? 0) - Date.now();
+  // Unified Login credentials may have no expiry. Legacy tokens always expire.
+  const expiry =
+    row.expiresAt?.getTime() ?? (row.appId?.includes(":") ? Infinity : 0);
+  const remaining = expiry - Date.now();
+  const credentialChanged =
+    config && row.appId !== instagramCredentialId(config);
   const state:
     | "connected"
     | "expiring"
     | "reconnect_required"
     | "disconnected" = !account
     ? "disconnected"
-    : remaining <= 0 || (appId && row.appId !== appId)
+    : remaining <= 0 || credentialChanged
       ? "reconnect_required"
       : remaining <= expiresSoonMs
         ? "expiring"
@@ -100,14 +133,14 @@ function view(
 export async function readConnection(
   db: Db,
   ownerId: string,
-  appId?: string,
+  config?: InstagramConfig,
   publishingEnabled = false,
 ) {
   const row = await connections(db).findOne({ ownerId });
   return row
     ? view(
         row,
-        appId,
+        config,
         publishingEnabled,
         await countConnectionIntents(db, ownerId, row._id),
       )
@@ -199,8 +232,18 @@ export async function finishConnection(
   db: Db,
   receipt: Receipt,
   config: InstagramConfig,
-  result: Awaited<ReturnType<typeof exchangeInstagramCode>>,
+  result: InstagramGrant,
 ) {
+  if (
+    result.unifiedLogin?.configurationId !== config.configurationId ||
+    (!result.unifiedLogin && !result.expiresAt)
+  ) {
+    throw new Error("Instagram authorization does not match the configuration.");
+  }
+  const appId = instagramCredentialId(config);
+  const credential = result.unifiedLogin
+    ? JSON.stringify([result.token, result.unifiedLogin.businessId])
+    : result.token;
   try {
     return await transaction(db, async (session) => {
       const row = await connections(db).findOne(
@@ -218,11 +261,22 @@ export async function finishConnection(
         { session },
       );
       if (consumed.matchedCount !== 1) return false;
+      let businessChanged = false;
+      if (result.unifiedLogin && row.instagramUserId && row.appId === appId) {
+        try {
+          businessChanged =
+            openCredential(config, row).businessId !==
+            result.unifiedLogin.businessId;
+        } catch {
+          businessChanged = true;
+        }
+      }
       const changed = Boolean(
         row.instagramUserId &&
           (row.instagramUserId !== result.account.id ||
             row.username !== result.account.username ||
-            row.appId !== config.appId),
+            row.appId !== appId ||
+            businessChanged),
       );
       if (row.instagramUserId)
         await pauseConnectionIntents(db, row.ownerId, row._id, session);
@@ -230,18 +284,19 @@ export async function finishConnection(
         { _id: row._id },
         {
           $set: {
-            appId: config.appId,
+            appId,
             instagramUserId: result.account.id,
             username: result.account.username,
             accountType: result.account.type,
-            expiresAt: result.expiresAt,
+            ...(result.expiresAt && { expiresAt: result.expiresAt }),
             encryptedToken: encryptToken(
               config,
               row.ownerId,
               row._id,
-              result.token,
+              credential,
             ),
           },
+          ...(!result.expiresAt && { $unset: { expiresAt: "" } }),
           $inc: { revision: 1, destinationEpoch: changed ? 1 : 0 },
           $currentDate: { updatedAt: true },
         },

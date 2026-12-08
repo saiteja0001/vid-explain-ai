@@ -7,18 +7,24 @@ export function publishingConfig(
 ) {
   const instagram = instagramConfig(appOrigin, env);
   const gateway = origin(env.MEDIA_GATEWAY_URL);
-  const secret = env.INSTAGRAM_PUBLISH_SCHEDULER_SECRET?.trim();
+  const configuredSecret = env.INSTAGRAM_PUBLISH_SCHEDULER_SECRET?.trim();
+  const secret =
+    configuredSecret &&
+    configuredSecret.length >= 32 &&
+    configuredSecret !== env.MEDIA_SERVICE_SECRET
+      ? configuredSecret
+      : null;
+  const schedulerSubject = env.INSTAGRAM_PUBLISH_SCHEDULER_SUBJECT?.trim();
   if (
     env.INSTAGRAM_PUBLISH_ENABLED !== "1" ||
     !instagram ||
     !gateway?.startsWith("https://") ||
     (env.MEDIA_SERVICE_SECRET?.length ?? 0) < 32 ||
-    !secret ||
-    secret.length < 32 ||
-    secret === env.MEDIA_SERVICE_SECRET
+    (schedulerSubject && !/^\d{1,64}$/.test(schedulerSubject)) ||
+    (!secret && !schedulerSubject)
   )
     return null;
-  return { instagram, gateway, secret };
+  return { instagram, gateway, secret, schedulerSubject };
 }
 
 export type PublishingConfig = NonNullable<

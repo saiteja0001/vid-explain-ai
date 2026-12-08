@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { randomBytes, randomUUID } from "node:crypto";
 import test from "node:test";
+import { generateKeyPair, SignJWT } from "jose";
 import { type Document, MongoClient } from "mongodb";
 import { applyDatabaseFoundation } from "../src/db/foundation.ts";
 import { applyInstagramSchema } from "../src/instagram/migration.ts";
@@ -39,6 +40,7 @@ import {
   verifySchedulingSchema,
 } from "../src/publishing/migration.ts";
 import { instagramPublisher } from "../src/publishing/provider.ts";
+import { authenticatePublishTick } from "../src/publishing/scheduler-auth.ts";
 import {
   changeIntent,
   createIntent,
@@ -78,6 +80,68 @@ const config = publishingConfig("https://studio.example.test", env);
 assert.ok(config);
 const setup = config;
 const token = "fixture-instagram-token";
+
+test("Cloud Scheduler tokens are bound to the dedicated identity and tick URL", async () => {
+  const origin = "https://studio.example.test";
+  const audience = `${origin}/api/internal/publish-tick`;
+  const config = publishingConfig(origin, {
+    ...env,
+    INSTAGRAM_PUBLISH_SCHEDULER_SECRET: "",
+    INSTAGRAM_PUBLISH_SCHEDULER_SUBJECT: "987654321",
+  });
+  assert.ok(config);
+  const { publicKey, privateKey } = await generateKeyPair("RS256");
+  const keys = async () => publicKey;
+  const sign = (sub: string, aud: string, expires = "1m") =>
+    new SignJWT({})
+      .setProtectedHeader({ alg: "RS256" })
+      .setIssuer("https://accounts.google.com")
+      .setSubject(sub)
+      .setAudience(aud)
+      .setIssuedAt()
+      .setExpirationTime(expires)
+      .sign(privateKey);
+  for (const [token, expected] of [
+    [await sign("987654321", audience), true],
+    [await sign("123456789", audience), false],
+    [await sign("987654321", origin), false],
+    [await sign("987654321", audience, "-1m"), false],
+  ] as const) {
+    assert.equal(
+      await authenticatePublishTick(`Bearer ${token}`, config, audience, keys),
+      expected,
+    );
+  }
+  assert.equal(
+    await authenticatePublishTick(`Bearer ${setup.secret}`, setup, audience),
+    true,
+  );
+});
+
+test("the Unified Login publisher sends Reels through the Facebook Graph API", async () => {
+  const config = { ...setup.instagram, configurationId: "4321" };
+  const publisher = instagramPublisher(config, async (input, init) => {
+    const url = new URL(String(input));
+    assert.equal(url.origin, "https://graph.facebook.com");
+    assert.equal(url.pathname, `/${config.version}/123456/media`);
+    assert.equal(
+      new Headers(init?.headers).get("authorization"),
+      `Bearer ${token}`,
+    );
+    assert.ok(init?.body instanceof URLSearchParams);
+    assert.equal(init.body.get("media_type"), "REELS");
+    return Response.json({ id: "654321" });
+  });
+  assert.equal(
+    await publisher.create(
+      "123456",
+      token,
+      "https://media.example.test/fixture.mp4",
+      "Fixture",
+    ),
+    "654321",
+  );
+});
 
 test("publishing is opt-in and accepts only the exact immediate approval payload", () => {
   const origin = "https://studio.example.test";
@@ -221,7 +285,7 @@ test("reviewed publishing survives concurrent commands, credential changes and u
     const connection = await readConnection(
       db,
       owner,
-      setup.instagram.appId,
+      setup.instagram,
       true,
     );
     assert.ok(connection?.publishingAvailable && connection.account);
@@ -517,7 +581,12 @@ test("reviewed publishing survives concurrent commands, credential changes and u
       tickTime += 61_000;
     };
 
-    await tick();
+    assert.equal(
+      await runPublishTick(db, setup, provider, () => new Date(tickTime), "pub_missing"),
+      false,
+    );
+    assert.equal((await readIntent(db, owner, id)).state, "queued");
+    await runPublishTick(db, setup, provider, () => new Date(tickTime), id);
     assert.equal(expiredGrantChecked, true);
     assert.equal((await readIntent(db, owner, id)).state, "processing");
     minute();

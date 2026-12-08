@@ -83,10 +83,13 @@ export function InstagramConnection({
         ),
       );
       const url = new URL(data.authorizationUrl);
-      if (
-        url.origin !== "https://www.instagram.com" ||
-        url.pathname !== "/oauth/authorize"
-      )
+      const direct =
+        url.origin === "https://www.instagram.com" &&
+        url.pathname === "/oauth/authorize";
+      const unified =
+        url.origin === "https://www.facebook.com" &&
+        url.pathname === "/dialog/oauth";
+      if (url.username || url.password || (!direct && !unified))
         throw Error("Unexpected Instagram authorization URL.");
       window.location.assign(url.href);
     } catch (error) {

@@ -1,5 +1,4 @@
 import "server-only";
-import { createHash, timingSafeEqual } from "node:crypto";
 import { after } from "next/server";
 import { parseAuthOrigin } from "../auth/config";
 import { getApplicationDatabase } from "../db/client";
@@ -29,6 +28,7 @@ import {
   readIntent,
   replaceIntent,
 } from "./repository";
+import { authenticatePublishTick } from "./scheduler-auth";
 import { runPublishBatch, runPublishTick } from "./worker";
 
 type Database = ReturnType<typeof getApplicationDatabase>;
@@ -203,16 +203,19 @@ async function emptyTickBody(request: Request) {
   }
 }
 
-const digest = (value: string) =>
-  createHash("sha256").update(value).digest();
 export async function tick(request: Request) {
   const headers = { "Cache-Control": "no-store" };
   const origin = parseAuthOrigin(process.env.BETTER_AUTH_URL)?.origin;
   const config = origin && publishingConfig(origin);
   const auth = request.headers.get("Authorization") ?? "";
   if (
+    !origin ||
     !config ||
-    !timingSafeEqual(digest(auth), digest(`Bearer ${config.secret}`))
+    !(await authenticatePublishTick(
+      auth,
+      config,
+      `${origin}/api/internal/publish-tick`,
+    ))
   )
     return new Response(null, { status: 404, headers });
   if (

@@ -16,12 +16,16 @@ import {
 import {
   beginConnection,
   claimConnection,
+  connectionAccessToken,
+  connections,
   disconnectInstagram,
   failConnection,
   finishConnection,
   readConnection,
 } from "../src/instagram/repository.ts";
+import { transaction } from "../src/jobs/repository.ts";
 import { applyProjectSchema } from "../src/projects/migration.ts";
+import { activeDestination } from "../src/publishing/repository.ts";
 
 const fixtureConfig = instagramConfig("https://studio.example.test", {
   INSTAGRAM_APP_ID: "1234",
@@ -30,6 +34,90 @@ const fixtureConfig = instagramConfig("https://studio.example.test", {
 });
 assert.ok(fixtureConfig);
 const config = fixtureConfig;
+const unified = { ...config, configurationId: "8901" };
+
+test("Unified Login verifies the grant and connects the single assigned Instagram account", async () => {
+  const url = new URL(instagramAuthorization(unified, "state-fixture"));
+  assert.equal(
+    url.origin + url.pathname,
+    "https://www.facebook.com/dialog/oauth",
+  );
+  assert.equal(url.searchParams.get("client_id"), unified.appId);
+  assert.equal(url.searchParams.get("config_id"), unified.configurationId);
+  assert.equal(url.searchParams.get("redirect_uri"), unified.redirect);
+  assert.equal(url.searchParams.get("state"), "state-fixture");
+  assert.equal(url.searchParams.get("prompt"), "login");
+  assert.equal(url.searchParams.has("scope"), false);
+
+  const account = { id: "17841400000000000", username: "creator_fixture" };
+  const scopes = ["instagram_basic", "instagram_content_publish"];
+  function fixture(
+    accounts = [account],
+    granted = scopes,
+    expiresAt = 0,
+    next?: string,
+  ) {
+    return (async (input, init) => {
+      const request = new URL(String(input));
+      assert.equal(request.origin, "https://graph.facebook.com");
+      assert.equal(init?.redirect, "error");
+      const auth = new Headers(init?.headers).get("authorization");
+      switch (request.pathname) {
+        case `/${unified.version}/oauth/access_token`:
+          assert.equal(request.searchParams.get("code"), "code-fixture");
+          assert.equal(
+            request.searchParams.get("redirect_uri"),
+            unified.redirect,
+          );
+          return Response.json({ access_token: "system-token" });
+        case `/${unified.version}/debug_token`:
+          assert.equal(auth, `Bearer ${unified.appId}|${unified.secret}`);
+          assert.equal(request.searchParams.get("input_token"), "system-token");
+          return Response.json({
+            data: {
+              app_id: unified.appId,
+              is_valid: true,
+              scopes: granted,
+              expires_at: expiresAt,
+            },
+          });
+        case `/${unified.version}/me`:
+          assert.equal(auth, "Bearer system-token");
+          assert.equal(request.searchParams.get("fields"), "client_business_id");
+          return Response.json({ client_business_id: "12345" });
+        case `/${unified.version}/me/assigned_instagram_accounts`:
+          assert.equal(auth, "Bearer system-token");
+          return Response.json({ data: accounts, paging: { next } });
+        default:
+          throw Error("Unexpected Meta API request.");
+      }
+    }) satisfies typeof fetch;
+  }
+  const exchange = (send: typeof fetch) =>
+    exchangeInstagramCode(unified, "code-fixture", send);
+  assert.deepEqual(await exchange(fixture()), {
+    account: { ...account, type: "PROFESSIONAL" },
+    token: "system-token",
+    expiresAt: null,
+    unifiedLogin: { configurationId: unified.configurationId, businessId: "12345" },
+  });
+  const future = Math.floor(Date.now() / 1000) + 3600;
+  assert.deepEqual(
+    (await exchange(fixture([account], scopes, future))).expiresAt,
+    new Date(future * 1000),
+  );
+  await assert.rejects(exchange(fixture([], scopes)), { outcome: "ineligible" });
+  await assert.rejects(exchange(fixture([account], ["instagram_basic"])), {
+    outcome: "permissions_denied",
+  });
+  await assert.rejects(exchange(fixture([account], scopes, 1)), {
+    outcome: "provider_error",
+  });
+  await assert.rejects(
+    exchange(fixture([account], scopes, 0, "https://graph.facebook.com/next")),
+    { outcome: "multiple_accounts" },
+  );
+});
 
 test("the direct provider checks grants and resolves the authenticated professional profile", async () => {
   const url = new URL(instagramAuthorization(config, "state-fixture"));
@@ -172,7 +260,7 @@ test("connection claims, destination changes and disconnects stay scoped to the 
     assert.equal(await finishConnection(db, first, config, result), true);
     assert.equal(await finishConnection(db, first, config, result), false);
 
-    const view = await readConnection(db, owner, config.appId);
+    const view = await readConnection(db, owner, config);
     assert.ok(view);
     assert.equal(view.account?.username, result.account.username);
     assert.equal(view.publishingAvailable, false);
@@ -254,6 +342,65 @@ test("connection claims, destination changes and disconnects stay scoped to the 
       (await db.collection("instagramConnections").findOne({ ownerId: owner }))
         ?.encryptedToken,
       undefined,
+    );
+
+    assert.equal(await finishConnection(db, await claim(), config, result), true);
+    const attempt = await beginConnection(db, owner, session, unified);
+    assert.equal(
+      await claimConnection(db, owner, session, config, attempt.nonce),
+      null,
+    );
+    const unifiedReceipt = await claimConnection(
+      db,
+      owner,
+      session,
+      unified,
+      attempt.nonce,
+    );
+    assert.ok(unifiedReceipt);
+    assert.equal(
+      await finishConnection(db, unifiedReceipt, unified, {
+        ...result,
+        expiresAt: null,
+        unifiedLogin: {
+          configurationId: unified.configurationId,
+          businessId: "12345",
+        },
+      }),
+      true,
+    );
+    const unifiedView = await readConnection(db, owner, unified, true);
+    assert.equal(unifiedView?.state, "connected");
+    assert.equal(unifiedView?.expiresAt, null);
+    assert.equal(unifiedView?.publishingAvailable, true);
+    assert.equal(
+      (await readConnection(db, owner, config, true))?.state,
+      "reconnect_required",
+    );
+    const stored = await connections(db).findOne({ ownerId: owner });
+    assert.ok(stored?.encryptedToken);
+    assert.equal(stored.expiresAt, undefined);
+    assert.equal(connectionAccessToken(unified, stored), result.token);
+    assert.throws(() => connectionAccessToken(config, stored));
+    assert.equal(
+      (await readConnection(db, owner, { ...unified, configurationId: "8902" }))
+        ?.state,
+      "reconnect_required",
+    );
+    const destination = {
+      connectionId: stored._id,
+      instagramUserId: result.account.id,
+      destinationEpoch: stored.destinationEpoch,
+    };
+    const active = await transaction(db, (session) =>
+      activeDestination(db, session, owner, unified, destination, true),
+    );
+    assert.equal(active.token, result.token);
+    await assert.rejects(
+      transaction(db, (session) =>
+        activeDestination(db, session, owner, config, destination, true),
+      ),
+      { code: "RECONNECT_REQUIRED" },
     );
   } finally {
     await db.dropDatabase();

@@ -1,7 +1,11 @@
 import { randomBytes } from "node:crypto";
 import type { ClientSession, Db } from "mongodb";
 import { HttpError } from "../http.ts";
-import { decryptToken, encryptToken } from "../instagram/config.ts";
+import {
+  decryptToken,
+  encryptToken,
+  instagramCredentialId,
+} from "../instagram/config.ts";
 import { transaction } from "../jobs/repository.ts";
 import { fenceMediaProject } from "../media/repository.ts";
 import { base, hash } from "../projects/repository.ts";
@@ -118,11 +122,13 @@ async function claim(
   db: Db,
   config: PublishingConfig,
   clock: () => Date,
+  intentId?: string,
 ): Promise<Work | "advanced" | null> {
   return transaction(db, async (session) => {
     const now = clock();
     const row = await intents(db).findOne(
       {
+        ...(intentId && { _id: intentId }),
         $or: [
           {
             state: {
@@ -186,7 +192,10 @@ async function claim(
     let token: string;
     if (reconciliation) {
       try {
-        if (!row.encryptedToken || row.appId !== config.instagram.appId)
+        if (
+          !row.encryptedToken ||
+          row.appId !== instagramCredentialId(config.instagram)
+        )
           throw new Error();
         token = decryptToken(
           config.instagram,
@@ -213,7 +222,7 @@ async function claim(
         return "advanced";
       }
       try {
-        if (row.appId !== config.instagram.appId)
+        if (row.appId !== instagramCredentialId(config.instagram))
           throw new HttpError(
             409,
             "RECONNECT_REQUIRED",
@@ -409,8 +418,9 @@ export async function runPublishTick(
   config: PublishingConfig,
   provider = instagramPublisher(config.instagram),
   now = () => new Date(),
+  intentId?: string,
 ) {
-  const work = await claim(db, config, now);
+  const work = await claim(db, config, now, intentId);
   if (!work || work === "advanced") return work !== null;
   const result = await deliver(work, provider, now);
   await transaction(db, (session) => settle(db, session, work.row, result));

@@ -35,6 +35,8 @@ const messages: Record<string, string> = {
     "Gemini could not use the configured storyboard model.",
   PROVIDER_AUTHORIZATION: "Gemini denied access to the storyboard model.",
   PROVIDER_LIMIT: "Gemini reached its usage limit. Try again later.",
+  PROVIDER_UNAVAILABLE:
+    "Gemini is temporarily unavailable. Your draft is saved. Try generating the storyboard again in a few minutes.",
 };
 
 function readCommand(key: string): Command | null {

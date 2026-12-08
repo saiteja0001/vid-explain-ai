@@ -131,7 +131,11 @@ The `f22-preview` tag is on the `videxplain-web` service in `asia-south1` and us
 
 ## Instagram account connection
 
-Open **Settings → Instagram connection** to connect a Creator or Business account. Apply migration 015 with `npm run db:setup`. In Meta's Instagram Login settings, register the HTTPS studio origin followed by `/api/instagram/callback`. Configure the Instagram App ID and store the app secret and a dedicated 32-byte hex token-encryption key in Secret Manager. Set `INSTAGRAM_REDIRECT_URI` when the Meta registration uses a trailing slash. The API requests profile and publishing permissions during consent. F18 supports account authorization and disconnect. [Meta Login setup](https://developers.facebook.com/documentation/instagram-platform/instagram-api-with-instagram-login/business-login)
+Open **Settings → Instagram connection** to connect a Creator or Business account. Apply migration 015 with `npm run db:setup` and store a dedicated 32-byte hex `INSTAGRAM_TOKEN_KEY` in Secret Manager. Register the HTTPS studio origin followed by `/api/instagram/callback` in Meta. Set `INSTAGRAM_REDIRECT_URI` when the registered URL uses a trailing slash.
+
+For **API setup with Unified login**, set `INSTAGRAM_LOGIN_CONFIG_ID` to the compatible configuration ID. Use the Meta app's ID and matching secret for `INSTAGRAM_APP_ID` and `INSTAGRAM_APP_SECRET`. Keep Meta's required permissions and include `instagram_content_publish` for Reels. During consent, select the business portfolio and share one Instagram professional account. Reconnect after changing the app or configuration. [Meta Unified Login setup](https://developers.facebook.com/documentation/instagram-platform/instagram-api-with-unified-login/get-started)
+
+For **API setup with Instagram login**, leave `INSTAGRAM_LOGIN_CONFIG_ID` empty and use the Instagram product's App ID and App Secret. That flow asks for `instagram_business_basic` and `instagram_business_content_publish` during consent. [Meta Instagram Login setup](https://developers.facebook.com/documentation/instagram-platform/instagram-api-with-instagram-login/business-login)
 
 Run `node --conditions=react-server --test apps/web/tests/instagram.integration.test.ts` with a disposable `MONGODB_TEST_URI` for the provider fixture and connection ownership checks.
 
@@ -139,7 +143,7 @@ Run `node --conditions=react-server --test apps/web/tests/instagram.integration.
 
 With publishing enabled, **Post now** appears on an approved Video Review version. VidExplain saves the confirmed Instagram account and caption, and displays the Reel link when Meta provides it. Authentication failures can pause an attempt until the same account reconnects. A submission with an uncertain result enters read-only reconciliation.
 
-Use `npm run db:setup` to install migrations 018–019 alongside the existing Instagram and video review schemas. Leave `INSTAGRAM_PUBLISH_ENABLED=0` until the development environment is ready. A publishing deployment uses the existing private `MEDIA_GATEWAY_URL` and `MEDIA_SERVICE_SECRET`, its own `INSTAGRAM_PUBLISH_SCHEDULER_SECRET`, and `INSTAGRAM_PUBLISH_ENABLED=1`. Configure a minute scheduler to send an empty `POST /api/internal/publish-tick` with its bearer secret. This advances delivery when the browser is closed and works independently of the renderer.
+Use `npm run db:setup` to install migrations 018–019 alongside the existing Instagram and video review schemas. A publishing deployment uses the private `MEDIA_GATEWAY_URL`, `MEDIA_SERVICE_SECRET`, and `INSTAGRAM_PUBLISH_ENABLED=1`. For Cloud Scheduler, set `INSTAGRAM_PUBLISH_SCHEDULER_SUBJECT` to the dedicated Google service account's numeric unique ID. Configure a minute job to send an empty `POST /api/internal/publish-tick` with an OIDC token whose audience is the full tick URL. Existing schedulers can use a separate `INSTAGRAM_PUBLISH_SCHEDULER_SECRET` as a bearer credential. Delivery advances with the browser closed. [Cloud Scheduler authentication](https://docs.cloud.google.com/scheduler/docs/http-target-auth)
 
 Run `node --conditions=react-server --test apps/web/tests/publishing.integration.test.ts` with a disposable `MONGODB_TEST_URI` to exercise the publication lifecycle with a mocked Meta provider.
 

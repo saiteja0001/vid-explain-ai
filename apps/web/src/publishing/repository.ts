@@ -1,7 +1,13 @@
 import { type ClientSession, type Db, MongoServerError } from "mongodb";
 import { HttpError } from "../http.ts";
-import { decryptToken, type InstagramConfig } from "../instagram/config.ts";
-import { connections } from "../instagram/repository.ts";
+import {
+  type InstagramConfig,
+  instagramCredentialId,
+} from "../instagram/config.ts";
+import {
+  connectionAccessToken,
+  connections,
+} from "../instagram/repository.ts";
 import { liveProject, transaction } from "../jobs/repository.ts";
 import { fenceMediaProject } from "../media/repository.ts";
 import { base, hash } from "../projects/repository.ts";
@@ -62,12 +68,15 @@ export async function activeDestination(
     {
       _id: destination.connectionId,
       ownerId,
-      appId: config.appId,
+      appId: instagramCredentialId(config),
       instagramUserId: destination.instagramUserId,
       ...(requireEpoch && {
         destinationEpoch: destination.destinationEpoch,
       }),
-      expiresAt: { $gt: new Date() },
+      $or: [
+        { expiresAt: { $gt: new Date() } },
+        ...(config.configurationId ? [{ expiresAt: { $exists: false } }] : []),
+      ],
     },
     { $currentDate: { updatedAt: true } },
     { session, returnDocument: "after" },
@@ -90,12 +99,7 @@ export async function activeDestination(
   }
   if (!row.encryptedToken || !row.username) throw reconnect();
   try {
-    const token = decryptToken(
-      config,
-      ownerId,
-      row._id,
-      row.encryptedToken,
-    );
+    const token = connectionAccessToken(config, row);
     return { row, token, username: row.username };
   } catch {
     throw reconnect();
@@ -321,7 +325,7 @@ async function approvedPublication(
       ...destination,
       caption,
       usernameAtApproval: username,
-      appId: config.instagram.appId,
+      appId: instagramCredentialId(config.instagram),
       mode: input.mode,
       schedule,
       state: schedule ? ("scheduled" as const) : ("queued" as const),
@@ -498,7 +502,8 @@ export function changeIntent(
         );
       }
       if (!config) throw disabled();
-      if (config.instagram.appId !== row.appId) throw reconnect();
+      if (instagramCredentialId(config.instagram) !== row.appId)
+        throw reconnect();
       await verifyIntentVideo(db, session, row);
       const { row: current, username } = await activeDestination(
         db,

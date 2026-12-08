@@ -10,6 +10,7 @@ export function instagramConfig(
   env: Readonly<Record<string, string | undefined>> = process.env,
 ) {
   const appId = env.INSTAGRAM_APP_ID?.trim();
+  const configurationId = env.INSTAGRAM_LOGIN_CONFIG_ID?.trim() || undefined;
   const secret = env.INSTAGRAM_APP_SECRET?.trim();
   const key = env.INSTAGRAM_TOKEN_KEY?.trim();
   const keyId = env.INSTAGRAM_TOKEN_KEY_ID?.trim() || "v1";
@@ -20,6 +21,7 @@ export function instagramConfig(
   if (
     !appId ||
     !/^\d{1,32}$/.test(appId) ||
+    (configurationId && !/^\d{1,32}$/.test(configurationId)) ||
     !secret ||
     !key ||
     !/^[a-f0-9]{64}$/i.test(key) ||
@@ -34,6 +36,7 @@ export function instagramConfig(
     return null;
   return {
     appId,
+    configurationId,
     secret,
     key: Buffer.from(key, "hex"),
     keyId,
@@ -46,12 +49,26 @@ export type InstagramConfig = NonNullable<
   ReturnType<typeof instagramConfig>
 >;
 
+export function instagramCredentialId(config: InstagramConfig) {
+  return config.configurationId
+    ? `${config.appId}:${config.configurationId}`
+    : config.appId;
+}
+
+export function instagramGraphOrigin(config: InstagramConfig) {
+  return config.configurationId
+    ? "https://graph.facebook.com"
+    : "https://graph.instagram.com";
+}
+
 function tokenContext(
   config: InstagramConfig,
   owner: string,
   recordId: string,
 ) {
-  return Buffer.from(JSON.stringify([owner, recordId, config.appId]));
+  return Buffer.from(
+    JSON.stringify([owner, recordId, instagramCredentialId(config)]),
+  );
 }
 
 export function encryptToken(
