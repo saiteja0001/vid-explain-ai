@@ -76,6 +76,8 @@ async function storyboard(body, { savedIdea, repair }) {
 
 globalThis.fetch = async (input, options) => {
   const url = new URL(input instanceof Request ? input.url : input);
+  if (url.hostname === "api.openai.com")
+    throw new Error("Unexpected OpenAI request in the Gemini fixture.");
   if (url.hostname === "generativelanguage.googleapis.com") {
     const body = JSON.parse(options.body);
     const payload = JSON.parse(body.contents[0].parts[0].text);

@@ -239,7 +239,7 @@ export function requestSuggestions(request: Request, route: ProjectRoute) {
             db,
             receipt,
             await brainstorm(
-              { model: config.model, key: config.key },
+              { ...config, key: config.key },
               context,
               input.prompt,
               receipt._id,

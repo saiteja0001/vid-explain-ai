@@ -66,7 +66,8 @@ export async function processStoryboardRevision(db: Db) {
         { projection: { _id: 1 } },
       );
     if (!project) throw new Error("Revision lost its project slot.");
-    const { model, key } = readGeminiConfig(receipt.model);
+    const config = readGeminiConfig(receipt.model, job.fallbackModel ?? null);
+    const { key } = config;
     const permitted = await findActiveAccess(db, ownerId);
     const pinned =
       source &&
@@ -82,7 +83,7 @@ export async function processStoryboardRevision(db: Db) {
     const result =
       permitted && pinned && key
         ? await reviseStoryboard(
-            { model, key },
+            { ...config, key },
             {
               source: source.content,
               idea,

@@ -8,7 +8,10 @@ import {
   routeId,
   validate,
 } from "../projects/http";
-import { ensureStoryboardSchema } from "./migration";
+import {
+  ensureOpenAIStoryboardSchema,
+  ensureStoryboardSchema,
+} from "./migration";
 import { generateStoryboard, promptVersion, storyboardConfig } from "./planner";
 import { HttpError } from "../http";
 import { receiptView, receipts, revisionJobs, newestFirst } from "./receipts";
@@ -78,6 +81,7 @@ export function requestRevision(request: Request, route: Route) {
       input,
       config.model,
       Boolean(config.key),
+      config.fallback?.model,
     );
     if (!idea) headers.set("Idempotency-Replayed", "true");
     return Response.json(
@@ -200,7 +204,9 @@ export function startStoryboard(request: Request, route: Route) {
     const id = await routeId(route);
     const key = validate(commandKey, request.headers.get("Idempotency-Key"));
     const input = validate(startInput, await readJson(request));
-    const { model, key: apiKey } = storyboardConfig();
+    const config = storyboardConfig();
+    const { model, key: apiKey } = config;
+    if (apiKey && config.fallback) await ensureOpenAIStoryboardSchema(db);
     const { receipt, idea } = await acceptStoryboard(
       db,
       owner,
@@ -217,7 +223,7 @@ export function startStoryboard(request: Request, route: Route) {
             receipt,
             idea,
             await generateStoryboard(
-              { model, key: apiKey },
+              { ...config, key: apiKey },
               idea,
               receipt.deadline,
             ),

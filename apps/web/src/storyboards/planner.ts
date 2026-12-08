@@ -1,10 +1,8 @@
 import "server-only";
 import { z } from "zod";
 import {
-  boundedBody,
-  geminiEnvelope,
-  InvalidProviderResponse,
-  providerStatusCode,
+  generateStructuredText,
+  type PlanningConfig,
   readGeminiConfig,
 } from "../projects/providers.ts";
 import {
@@ -25,7 +23,13 @@ export function storyboardConfig() {
 }
 
 type Outcome =
-  | { state: "completed"; plan: Plan; wordCount: number }
+  | {
+      state: "completed";
+      plan: Plan;
+      wordCount: number;
+      provider: "gemini" | "openai";
+      model: string;
+    }
   | { state: "failed" | "unknown"; errorCode: string; issues?: Issue[] };
 
 export const planRequirements = [
@@ -65,7 +69,7 @@ const providerKeys = new Set([
 ]);
 function wireSchema(
   schema: z.core.JSONSchema.JSONSchema | boolean,
-): Record<string, unknown> {
+): z.core.JSONSchema.JSONSchema {
   if (typeof schema === "boolean")
     throw new Error("Unsupported storyboard wire schema.");
   return Object.fromEntries([
@@ -128,7 +132,7 @@ function decode(
 }
 
 export function generateStoryboard(
-  config: { model: string; key: string },
+  config: PlanningConfig,
   idea: Idea,
   deadline: Date,
 ): Promise<Outcome> {
@@ -142,7 +146,7 @@ export function generateStoryboard(
 }
 
 export async function runStoryboardPlanner(
-  config: { model: string; key: string },
+  config: PlanningConfig,
   idea: Idea,
   options: {
     deadline: Date;
@@ -156,78 +160,26 @@ export async function runStoryboardPlanner(
   const thinkingLevel =
     options.thinkingLevel ?? (config.model === defaultModel ? "low" : undefined);
   let repair: Repair | undefined;
+  let provider: "gemini" | "openai" = "gemini";
   for (let attempt = 0; attempt < 2; attempt += 1) {
-    const remaining = options.deadline.getTime() - Date.now();
-    if (remaining <= 0)
-      return { state: "unknown", errorCode: "PROVIDER_OUTCOME_UNKNOWN" };
-    const timeout =
-      attempt === 0 ? (options.initialTimeoutMs ?? 30_000) : 30_000;
-    let completed: string;
-    try {
-      const response = await fetch(
-        `https://generativelanguage.googleapis.com/v1beta/models/${config.model}:generateContent`,
-        {
-          method: "POST",
-          cache: "no-store",
-          redirect: "error",
-          headers: {
-            "Content-Type": "application/json",
-            "x-goog-api-key": config.key,
-          },
-          signal: AbortSignal.timeout(Math.min(timeout, remaining)),
-          body: JSON.stringify({
-            systemInstruction: { parts: [{ text: options.instructions }] },
-            contents: [
-              {
-                role: "user",
-                parts: [
-                  {
-                    text: JSON.stringify({
-                      savedIdea: idea,
-                      ...options.input,
-                      repair,
-                    }),
-                  },
-                ],
-              },
-            ],
-            generationConfig: {
-              responseMimeType: "application/json",
-              responseJsonSchema: responseSchema,
-              maxOutputTokens: 8_192,
-              ...(thinkingLevel && {
-                thinkingConfig: { thinkingLevel },
-              }),
-            },
-          }),
-        },
-      );
-      if (!response.ok) {
-        void response.body?.cancel().catch(() => {});
-        return {
-          state: "failed",
-          errorCode: providerStatusCode(response.status),
-        };
-      }
-      const bytes = await boundedBody(response, 128 * 1024);
-      const {
-        candidates: [candidate],
-      } = geminiEnvelope.parse(JSON.parse(new TextDecoder().decode(bytes)));
-      if (candidate.finishReason !== "STOP")
-        return { state: "failed", errorCode: "PROVIDER_RESPONSE_INVALID" };
-      completed = candidate.content.parts
-        .filter(({ thought }) => !thought)
-        .map(({ text }) => text ?? "")
-        .join("");
-    } catch (error) {
-      if (
-        error instanceof InvalidProviderResponse ||
-        error instanceof SyntaxError ||
-        error instanceof z.ZodError
-      )
-        return { state: "failed", errorCode: "PROVIDER_RESPONSE_INVALID" };
-      return { state: "unknown", errorCode: "PROVIDER_OUTCOME_UNKNOWN" };
-    }
+    const result = await generateStructuredText(
+      config,
+      {
+        deadline: options.deadline,
+        timeoutMs: attempt === 0 ? (options.initialTimeoutMs ?? 30_000) : 30_000,
+        instructions: options.instructions,
+        input: JSON.stringify({ savedIdea: idea, ...options.input, repair }),
+        name: "storyboard_plan",
+        schema: responseSchema,
+        maxOutputTokens: 8_192,
+        thinkingLevel,
+      },
+      provider,
+    );
+    if (result.state !== "completed")
+      return { state: result.state, errorCode: result.errorCode };
+    provider = result.provider;
+    const completed = result.text;
     const checked = decode(completed, idea);
     const issues = [...checked.issues];
     if (checked.plan && checked.wordCount) {
@@ -237,6 +189,8 @@ export async function runStoryboardPlanner(
           state: "completed",
           plan: checked.plan,
           wordCount: checked.wordCount,
+          provider,
+          model: result.model,
         };
       }
     }

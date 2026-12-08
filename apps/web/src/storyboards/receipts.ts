@@ -29,6 +29,7 @@ export type RevisionJob = {
   sourceStoryboardId: string;
   sourceContentHash: string;
   instruction: string;
+  fallbackModel?: string;
   sceneId: string | null;
   state: "queued" | "running" | "done";
   deadline: Date;

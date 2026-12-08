@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { brainstorm, readGeminiConfig } from "../src/projects/providers.ts";
 import type { Idea, Issue, Plan } from "../src/storyboards/contracts.ts";
 import { generateStoryboard } from "../src/storyboards/planner.ts";
 import { reviseStoryboard } from "../src/storyboards/revision.ts";
@@ -41,8 +42,8 @@ const source: Plan = {
   })),
 };
 
-function storyboardResponse(plan: Plan, finishReason = "STOP") {
-  const document = {
+function wirePlan(plan: Plan) {
+  return {
     ...plan,
     scenes: plan.scenes.map(({ visual, ...scene }) => ({
       ...scene,
@@ -53,15 +54,137 @@ function storyboardResponse(plan: Plan, finishReason = "STOP") {
       },
     })),
   };
+}
+
+function storyboardResponse(plan: Plan, finishReason = "STOP") {
   return Response.json({
     candidates: [
       {
         finishReason,
-        content: { parts: [{ text: JSON.stringify(document) }] },
+        content: { parts: [{ text: JSON.stringify(wirePlan(plan)) }] },
       },
     ],
   });
 }
+
+function openAIResponse(document: unknown) {
+  return Response.json({
+    status: "completed",
+    output: [
+      { type: "reasoning" },
+      {
+        type: "message",
+        content: [{ type: "output_text", text: JSON.stringify(document) }],
+      },
+    ],
+  });
+}
+
+const fallback = { model: "gpt-6-luna", key: "openai-fixture-key" };
+
+test("resolves a queued fallback model independently of the current default", (t) => {
+  t.mock.property(process, "env", {
+    ...process.env,
+    GEMINI_API_KEY: config.key,
+    OPENAI_API_KEY: fallback.key,
+    OPENAI_FALLBACK_MODEL: "new-default",
+  });
+
+  assert.equal(readGeminiConfig(config.model).fallback?.model, "new-default");
+  assert.deepEqual(readGeminiConfig(config.model, fallback.model).fallback, fallback);
+  assert.equal(readGeminiConfig(config.model, null).fallback, undefined);
+});
+
+test("falls back after Gemini quota exhaustion and repairs on OpenAI", async (t) => {
+  const incomplete = structuredClone(source);
+  incomplete.scenes[0].narration = "Turn one magnet and watch what happens.";
+  const send = t.mock.method(
+    globalThis,
+    "fetch",
+    async (input: RequestInfo | URL, init: RequestInit) => {
+      const url = new URL(String(input));
+      const headers = new Headers(init.headers);
+      if (send.mock.callCount() === 0) {
+        assert.equal(url.hostname, "generativelanguage.googleapis.com");
+        assert.equal(headers.get("x-goog-api-key"), config.key);
+        assert.equal(headers.has("Authorization"), false);
+        return new Response(null, { status: 429 });
+      }
+      assert.equal(url.href, "https://api.openai.com/v1/responses");
+      assert.equal(headers.get("Authorization"), `Bearer ${fallback.key}`);
+      assert.equal(headers.has("x-goog-api-key"), false);
+      const request = JSON.parse(String(init.body));
+      assert.equal(request.store, false);
+      assert.equal(request.text.format.strict, true);
+      assert.equal(request.text.format.schema.additionalProperties, false);
+      assert.equal(
+        request.text.format.schema.properties.scenes.items.additionalProperties,
+        false,
+      );
+      if (send.mock.callCount() === 1) return openAIResponse(wirePlan(incomplete));
+      const { repair } = JSON.parse(request.input);
+      assert.ok(repair.issues.some(({ code }: Issue) => code === "NARRATION_WORD_COUNT"));
+      return openAIResponse(wirePlan(source));
+    },
+  );
+  const result = await generateStoryboard(
+    { ...config, fallback },
+    idea,
+    new Date(Date.now() + 75_000),
+  );
+  assert.equal(send.mock.callCount(), 3);
+  assert.equal(result.state, "completed");
+  assert.equal(result.provider, "openai");
+  assert.equal(result.model, fallback.model);
+  assert.deepEqual(result.plan, source);
+});
+
+test("keeps Gemini for successful responses and reports authorization errors", async (t) => {
+  let authorized = true;
+  const send = t.mock.method(
+    globalThis,
+    "fetch",
+    async (input: RequestInfo | URL) => {
+      assert.equal(new URL(String(input)).hostname, "generativelanguage.googleapis.com");
+      return authorized ? storyboardResponse(source) : new Response(null, { status: 403 });
+    },
+  );
+  const deadline = new Date(Date.now() + 75_000);
+  const result = await generateStoryboard({ ...config, fallback }, idea, deadline);
+  assert.equal(result.state, "completed");
+  assert.equal(result.provider, "gemini");
+  authorized = false;
+  assert.deepEqual(
+    await generateStoryboard({ ...config, fallback }, idea, deadline),
+    { state: "failed", errorCode: "PROVIDER_AUTHORIZATION" },
+  );
+  assert.equal(send.mock.callCount(), 2);
+});
+
+test("falls back after a Gemini timeout for idea suggestions", async (t) => {
+  const suggestions = ["Poles", "Fields", "Compasses"].map((topic) => ({
+    topic,
+    angle: `Explain ${topic.toLowerCase()} with a demonstration.`,
+  }));
+  const send = t.mock.method(
+    globalThis,
+    "fetch",
+    async (input: RequestInfo | URL) => {
+      if (new URL(String(input)).hostname === "generativelanguage.googleapis.com")
+        throw new DOMException("Timed out", "TimeoutError");
+      return openAIResponse({ suggestions });
+    },
+  );
+  const result = await brainstorm(
+    { ...config, fallback },
+    idea,
+    "Give me ideas about magnets",
+    "receipt-fixture",
+    new Date(Date.now() + 75_000),
+  );
+  assert.equal(send.mock.callCount(), 2);
+  assert.deepEqual(result, { state: "completed", suggestions, errorCode: null });
+});
 
 test("generates a complete storyboard from a topic with no notes", async (t) => {
   const topicOnly = { ...idea, notes: "", audience: "" };

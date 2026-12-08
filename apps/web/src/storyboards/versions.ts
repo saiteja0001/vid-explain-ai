@@ -99,6 +99,7 @@ export function queueRevision(
   input: RevisionInput,
   model: string,
   configured: boolean,
+  fallbackModel?: string,
 ) {
   const { ownerId, projectId } = scope;
   return acceptStoryboard(
@@ -142,6 +143,7 @@ export function queueRevision(
             sourceStoryboardId: row._id,
             sourceContentHash: row.contentHash,
             instruction: input.instruction,
+            ...(fallbackModel && { fallbackModel }),
             sceneId: input.sceneId ?? null,
             state: "queued",
             deadline: receipt.deadline,

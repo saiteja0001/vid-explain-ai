@@ -8,8 +8,11 @@ import {
 import { cacheVerification } from "../projects/migration.ts";
 import { verifyStoryboardEditorSchema } from "./editor-migration.ts";
 import {
+  applyOpenAIStoryboardSchema,
   manualCandidateCollection,
+  openAICandidateCollection,
   originalCandidateValidator,
+  verifyOpenAIStoryboardSchema,
 } from "./migration.ts";
 
 const string = (maxLength: number, minLength = 1) => ({
@@ -82,10 +85,33 @@ const revisions: Migration = {
     },
   ],
 };
+const revisionJobs = revisions.collections[1];
+const revisionJobsWithFallback = {
+  ...revisionJobs,
+  validator: {
+    $jsonSchema: {
+      ...revisionJobs.validator.$jsonSchema,
+      properties: {
+        ...revisionJobs.validator.$jsonSchema.properties,
+        fallbackModel: string(100),
+      },
+    },
+  },
+};
+revisions.compatibleValidators = {
+  storyboardRevisions: [revisionJobsWithFallback.validator],
+};
+const revisionProviderPins: Migration = {
+  migrationName: "021-revision-provider-pins",
+  migrationId: "mig_revisionpins00001",
+  collections: [revisionJobsWithFallback],
+  predecessorValidators: { storyboardRevisions: revisionJobs.validator },
+};
 const snapshots: Migration = {
   migrationName: "009-storyboard-snapshots",
   migrationId: "mig_storysnap0000001",
   predecessorValidators: { storyboards: originalCandidateValidator },
+  compatibleValidators: { storyboards: [openAICandidateCollection.validator] },
   collections: [
     manualCandidateCollection,
     {
@@ -146,6 +172,18 @@ export async function applyStoryboardVersionSchemas(db: Db) {
       name: migration.migrationName,
       result: await applyMigration(db, migration),
     });
+  if (process.env.OPENAI_API_KEY?.trim()) {
+    results.push(
+      {
+        name: "020-storyboard-openai",
+        result: await applyOpenAIStoryboardSchema(db),
+      },
+      {
+        name: revisionProviderPins.migrationName,
+        result: await applyMigration(db, revisionProviderPins),
+      },
+    );
+  }
   return results;
 }
 
@@ -154,9 +192,17 @@ export async function verifyStoryboardVersionSchemas(
   signal?: AbortSignal,
 ) {
   await Promise.all(
-    [revisions, snapshots, approvals].map((migration) =>
-      verifyMigration(db, migration, signal),
-    ),
+    [
+      ...[revisions, snapshots, approvals].map((migration) =>
+        verifyMigration(db, migration, signal),
+      ),
+      ...(process.env.OPENAI_API_KEY?.trim()
+        ? [
+            verifyOpenAIStoryboardSchema(db, signal),
+            verifyMigration(db, revisionProviderPins, signal),
+          ]
+        : []),
+    ],
   );
 }
 export const ensureStoryboardVersionSchemas = cacheVerification(

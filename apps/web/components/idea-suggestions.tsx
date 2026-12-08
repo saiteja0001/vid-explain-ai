@@ -28,11 +28,11 @@ const preAdmissionRejection = new Set([
 ]);
 const failureCopy: Record<string, string> = {
   PROVIDER_AUTHORIZATION:
-    "Gemini denied access. Ask your studio operator to check the provider account.",
-  PROVIDER_CONFIGURATION: "Gemini could not use the configured model.",
-  PROVIDER_LIMIT: "Gemini reached its usage limit. Try again later.",
+    "The planning provider denied access. Ask your studio operator to check the provider account.",
+  PROVIDER_CONFIGURATION: "The planning provider could not use the configured model.",
+  PROVIDER_LIMIT: "The planning provider reached its usage limit. Try again later.",
   PROVIDER_RESPONSE_INVALID:
-    "Gemini returned incomplete or invalid suggestions.",
+    "The planning provider returned incomplete or invalid suggestions.",
   PROVIDER_OUTCOME_UNKNOWN:
     "The result could not be confirmed. You can start a new request.",
 };

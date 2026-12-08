@@ -72,6 +72,7 @@ test("invite-only accounts, private sessions, throttling and revocation", async 
   const password = randomBytes(16).toString("hex");
   const env = {
     ...process.env,
+    OPENAI_API_KEY: "",
     MONGODB_URI: uri,
     MONGODB_MIGRATION_URI: uri,
     MONGODB_DATABASE: database,
@@ -1287,6 +1288,8 @@ test("invite-only accounts, private sessions, throttling and revocation", async 
           state: "completed",
           plan: candidate.content,
           wordCount: candidate.wordCount,
+          provider: "gemini",
+          model: late.receipt.model,
         },
         "fixture",
       );

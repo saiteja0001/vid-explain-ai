@@ -110,31 +110,64 @@ const originalCandidateCollection = migration.collections[1];
 export const originalCandidateValidator = originalCandidateCollection.validator;
 const planProperties = originalCandidateValidator.$jsonSchema.properties;
 const plannerConfig = planProperties.plannerConfig;
-export const manualCandidateCollection = {
-  ...originalCandidateCollection,
-  validator: {
-    $jsonSchema: {
-      ...originalCandidateValidator.$jsonSchema,
-      properties: {
-        ...planProperties,
-        plannerConfig: {
-          ...plannerConfig,
-          properties: {
-            ...plannerConfig.properties,
-            provider: { enum: ["gemini", "manual"] },
+function candidateCollectionWithProviders(providers: string[]) {
+  return {
+    ...originalCandidateCollection,
+    validator: {
+      $jsonSchema: {
+        ...originalCandidateValidator.$jsonSchema,
+        properties: {
+          ...planProperties,
+          plannerConfig: {
+            ...plannerConfig,
+            properties: {
+              ...plannerConfig.properties,
+              provider: { enum: providers },
+            },
           },
         },
       },
     },
-  },
+  };
+}
+export const manualCandidateCollection = candidateCollectionWithProviders([
+  "gemini",
+  "manual",
+]);
+export const openAICandidateCollection = candidateCollectionWithProviders([
+  "gemini",
+  "manual",
+  "openai",
+]);
+const openAIPlannerMigration: Migration = {
+  migrationName: "020-storyboard-openai",
+  migrationId: "mig_storyopenai00001",
+  collections: [openAICandidateCollection],
+  predecessorValidators: { storyboards: manualCandidateCollection.validator },
 };
 const candidateMigration = () => ({
   ...migration,
-  compatibleValidators: { storyboards: [manualCandidateCollection.validator] },
+  compatibleValidators: {
+    storyboards: [
+      manualCandidateCollection.validator,
+      openAICandidateCollection.validator,
+    ],
+  },
 });
+
+export function applyOpenAIStoryboardSchema(db: Db) {
+  return applyMigration(db, openAIPlannerMigration);
+}
+
+export function verifyOpenAIStoryboardSchema(db: Db, signal?: AbortSignal) {
+  return verifyMigration(db, openAIPlannerMigration, signal);
+}
 
 export function verifyStoryboardSchema(db: Db, signal?: AbortSignal) {
   return verifyMigration(db, candidateMigration(), signal);
 }
 
 export const ensureStoryboardSchema = cacheVerification(verifyStoryboardSchema);
+export const ensureOpenAIStoryboardSchema = cacheVerification(
+  verifyOpenAIStoryboardSchema,
+);

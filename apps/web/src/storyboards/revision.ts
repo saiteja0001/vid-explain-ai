@@ -1,4 +1,5 @@
 import "server-only";
+import type { PlanningConfig } from "../projects/providers.ts";
 import { isDeepStrictEqual } from "node:util";
 import { z } from "zod";
 import { type Idea, type Issue, type Plan, validatePlan } from "./contracts.ts";
@@ -66,7 +67,7 @@ function scopeIssues(source: Plan, candidate: Plan, sceneId?: string): Issue[] {
 }
 
 export async function reviseStoryboard(
-  config: { model: string; key: string },
+  config: PlanningConfig,
   {
     source,
     idea,
@@ -119,8 +120,8 @@ export async function reviseStoryboard(
       (field) => !isDeepStrictEqual(pinned[field], plan[field]),
     ),
     plannerConfig: {
-      provider: "gemini" as const,
-      model: config.model,
+      provider: result.provider,
+      model: result.model,
       promptVersion: revisionPromptVersion,
     },
     requiresApproval: true as const,

@@ -27,16 +27,16 @@ const preAdmissionRejection = new Set([
 ]);
 const messages: Record<string, string> = {
   STORYBOARD_INVALID:
-    "Gemini could not produce a storyboard that passed validation.",
-  PROVIDER_RESPONSE_INVALID: "Gemini returned an incomplete storyboard.",
+    "The planning provider could not produce a storyboard that passed validation.",
+  PROVIDER_RESPONSE_INVALID: "The planning provider returned an incomplete storyboard.",
   PROVIDER_OUTCOME_UNKNOWN:
     "The result could not be confirmed. You can start a new request.",
   PROVIDER_CONFIGURATION:
-    "Gemini could not use the configured storyboard model.",
-  PROVIDER_AUTHORIZATION: "Gemini denied access to the storyboard model.",
-  PROVIDER_LIMIT: "Gemini reached its usage limit. Try again later.",
+    "The planning provider could not use the configured storyboard model.",
+  PROVIDER_AUTHORIZATION: "The planning provider denied access to the storyboard model.",
+  PROVIDER_LIMIT: "The planning provider reached its usage limit. Try again later.",
   PROVIDER_UNAVAILABLE:
-    "Gemini is temporarily unavailable. Your draft is saved. Try generating the storyboard again in a few minutes.",
+    "The planning provider is temporarily unavailable. Your draft is saved. Try generating the storyboard again in a few minutes.",
 };
 
 function readCommand(key: string): Command | null {

@@ -36,7 +36,7 @@ export type Candidate = {
   estimatedDurationSeconds: number;
   wordCount: number;
   plannerConfig: {
-    provider: "gemini" | "manual";
+    provider: "gemini" | "manual" | "openai";
     model: string;
     promptVersion: string;
   };
@@ -347,8 +347,8 @@ export function finishStoryboard(
                 content: plan,
                 wordCount,
                 plannerConfig: {
-                  provider: "gemini",
-                  model: receipt.model,
+                  provider: outcome.provider,
+                  model: outcome.model,
                   promptVersion,
                 },
                 createdByJobId: receipt._id,
