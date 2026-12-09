@@ -35,7 +35,7 @@ export function SignOutButton({
   return (
     <>
       <button
-        className="navigation-link"
+        className="navigation-link button-quiet"
         type="button"
         onClick={signOut}
         disabled={pending}

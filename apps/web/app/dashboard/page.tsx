@@ -15,6 +15,7 @@ export default async function DashboardPage() {
   return (
     <SiteShell
       workspace
+      current="dashboard"
       navigation={
         <div className="workspace-actions">
           <a

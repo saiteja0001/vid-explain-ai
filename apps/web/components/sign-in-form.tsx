@@ -67,7 +67,11 @@ export function SignInForm() {
           {error}
         </p>
       )}
-      <button className="navigation-link" type="submit" disabled={pending}>
+      <button
+        className="navigation-link primary-action"
+        type="submit"
+        disabled={pending}
+      >
         {pending ? "Signing in…" : "Sign in"}
       </button>
     </form>

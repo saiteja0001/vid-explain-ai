@@ -248,7 +248,7 @@ export function StoryboardGeneration({
     >
       <h2 id="storyboard-heading">Storyboard</h2>
       <button
-        className="navigation-link"
+        className="navigation-link primary-action"
         type="button"
         disabled={!loaded || pending || (!command && (!canGenerate || running))}
         onClick={submit}

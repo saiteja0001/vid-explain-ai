@@ -231,7 +231,7 @@ export function InstagramConnection({
         )}
         {(connection?.account || pending) && (
           <button
-            className="button button-secondary"
+            className="button button-quiet-danger"
             type="button"
             disabled={busy || loading}
             onClick={disconnect}

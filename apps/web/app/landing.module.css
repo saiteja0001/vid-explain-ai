@@ -71,10 +71,11 @@
   margin: 0;
   justify-self: center;
   padding: clamp(0.8rem, 3vw, 1.3rem);
-  border: 2px solid var(--text);
+  border: 1px solid var(--control-border);
   border-radius: 1.5rem;
-  background: var(--canvas);
-  box-shadow: 0.4rem 0.4rem 0 var(--surface-low);
+  background: radial-gradient(ellipse at 50% 46%, var(--accent-light), transparent 63%),
+    var(--surface);
+  box-shadow: 0 1px 2px #19383214, 0 20px 48px -18px #19383247;
 }
 
 .heroFrame figcaption {
@@ -228,8 +229,9 @@
   gap: clamp(1.25rem, 4vw, 4rem);
   padding: clamp(1rem, 4vw, 2.5rem);
   border: 1px solid var(--border);
-  border-radius: 1.2rem;
-  background: var(--surface-low);
+  border-radius: var(--radius-panel);
+  background: var(--surface);
+  box-shadow: var(--surface-shadow);
 }
 
 .sampleCopy h3 {
@@ -258,7 +260,7 @@
 .player {
   position: relative;
   overflow: hidden;
-  border: 1px solid var(--text);
+  border: 1px solid var(--accent-ink);
   border-radius: 0.9rem;
   background: #0b1323;
 }

@@ -114,7 +114,11 @@ export function PasswordRecoveryForm() {
           {error}
         </p>
       )}
-      <button className="navigation-link" type="submit" disabled={pending}>
+      <button
+        className="navigation-link primary-action"
+        type="submit"
+        disabled={pending}
+      >
         {pending ? "Updating password…" : "Update password"}
       </button>
     </form>

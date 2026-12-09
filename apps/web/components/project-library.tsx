@@ -121,14 +121,14 @@ function ProjectList({
     <div className="project-results" aria-busy={loading}>
       {error && <p role="alert">{error}</p>}
       {!rows.length && !error && (
-        <p role="status">
+        <p className="project-list-status" role="status">
           {loading ? "Loading projects…" : "No projects in this view."}
         </p>
       )}
       {rows.length > 0 && (
         <ul className="project-list">
           {rows.map((project) => (
-            <li key={project.id}>
+            <li className="project-card" key={project.id}>
               <Link
                 className="project-card-title"
                 href={`/projects/${project.id}/idea`}
@@ -136,24 +136,28 @@ function ProjectList({
                 {project.title}
               </Link>
               {project.nextSchedule && (
-                <Link className="navigation-link"
-                  href={`/projects/${project.id}/video?version=${project.nextSchedule.videoId}&publication=${project.nextSchedule.intentId}#instagram-publishing`}>
-                  Scheduled <time dateTime={project.nextSchedule.utc}>
-                    {project.nextSchedule.localTime.replace("T", " ")} ({project.nextSchedule.timezone}, UTC{project.nextSchedule.utcOffset})
+                <Link
+                  className="project-schedule-link"
+                  href={`/projects/${project.id}/video?version=${project.nextSchedule.videoId}&publication=${project.nextSchedule.intentId}#instagram-publishing`}
+                >
+                  Scheduled{" "}
+                  <time dateTime={project.nextSchedule.utc}>
+                    {project.nextSchedule.localTime.replace("T", " ")} (
+                    {project.nextSchedule.timezone}, UTC{project.nextSchedule.utcOffset})
                   </time>
                 </Link>
               )}
               <div className="project-actions">
                 <button
                   type="button"
-                  className="navigation-link"
+                  className="navigation-link button-quiet"
                   onClick={() => choose({ kind: "rename", project })}
                 >
                   Rename
                 </button>
                 <button
                   type="button"
-                  className="navigation-link"
+                  className="navigation-link button-quiet-danger"
                   disabled={!canDelete}
                   onClick={() => choose({ kind: "delete", project })}
                 >
@@ -346,7 +350,7 @@ function ProjectDialog({
         <div className="project-actions">
           {!stale && (
             <button
-              className="navigation-link"
+              className={`navigation-link ${action.kind === "delete" ? "button-danger" : "primary-action"}`}
               type="submit"
               disabled={pending}
             >
@@ -442,7 +446,7 @@ export function ProjectLibrary({ ownerId }: { ownerId: string }) {
         </label>
         <button
           type="button"
-          className="navigation-link"
+          className="navigation-link primary-action project-create"
           disabled={!canStartCommand}
           onClick={() => setAction({ kind: "create" })}
         >
