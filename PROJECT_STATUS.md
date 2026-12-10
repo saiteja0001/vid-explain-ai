@@ -1,12 +1,12 @@
 # videxplain ai project status
 
-Last updated December 9, 2026 (Asia/Kolkata).
+Last updated December 10, 2026 (Asia/Kolkata).
 
 This file tracks implementation and verification in videxplain ai. The feature IDs follow the reference project. [Reference status](https://github.com/akshaymarch7/namaste-video-ai/blob/dfe1883214f5e293658d7bf599bc6824df17931c/PROJECT_STATUS.md)
 
 ## Current checkpoint
 
-**F22 development acceptance is in progress.** Live Instagram connection, immediate delivery, and scheduled delivery passed for `@videxplains`. The first scheduled Reel published on December 9 at 12:02 p.m. IST. The bicycle-brake topic passed a local fallback test against OpenAI. Hosted browser verification and the full PRD quality evaluation remain open. [F22 verification](#f22-verification)
+**F22 development acceptance is in progress.** The Studio UI refresh and OpenAI fallback are live on the canonical Cloud Run service. Gemini remains the primary planning provider. The first scheduled Reel for `@videxplains` published on December 9 at 12:02 p.m. IST. The full PRD export and playback review remains open. [F22 verification](#f22-verification)
 
 ## How this document is maintained
 
@@ -40,7 +40,7 @@ This file tracks implementation and verification in videxplain ai. The feature I
 | F18 | Instagram account connection | Live connect verified | Unified Login connected `@videxplains` and saved its encrypted grant. The hosted reconnect and disconnect routes passed with a disposable grant. A second live Meta consent cycle remains open. [F18 verification](#f18-verification) |
 | F19 | Immediate Instagram publishing | Live test passed | Published the approved discount Reel through the hosted private media gateway and verified the result with Meta. The minute scheduler has passed a signed live tick. [F19 verification](#f19-verification) |
 | F20 | Instagram scheduling | Live delivery verified | The OIDC scheduler published the approved book-count Reel to `@videxplains` at 12:02 p.m. IST. [F20 verification](#f20-verification) |
-| F21 | Cinema homepage and responsive polish | Done locally | Built the responsive Stitch landing page with hero motion and sample playback. Refreshed shared controls, project cards, forms, and workflow navigation. [F21 verification](#f21-verification) |
+| F21 | Cinema homepage and responsive polish | Live | Built the responsive Stitch landing page with hero motion and sample playback. Deployed the shared controls, project cards, forms, and workflow navigation. [F21 verification](#f21-verification) |
 | F22 | Internal acceptance and deployment | Partial | Staged browser sign-in, private playback, project isolation, worker recovery, and render benchmarks passed. Remaining work includes topic-only browser acceptance, the PRD quality evaluation, and approved Meta test posts. [F22 verification](#f22-verification) |
 
 ## Lettered implementation checkpoints
@@ -76,12 +76,12 @@ The F00–F22 backlog tracks feature milestones. The lettered checkpoints below 
 | F21b | Playable explainer | Done locally | Added the supplied API explainer, a still from the video, and 24 selectable English captions. [F21 verification](#f21-verification) |
 | F21c | Motion and accessibility | Done locally | Added a brief request animation with reduced-motion support and keyboard-accessible playback controls. [F21 verification](#f21-verification) |
 | F21d | Cross-device acceptance | Done locally | Passed the production build, the Studio regression suite, and Chrome checks at 1440, 390, and 320 pixels. [F21 verification](#f21-verification) |
-| F22a | Current development release | Staged | Applied migrations 018–019, staged the current build, and verified sign-in at the tagged browser address. The release has zero default traffic. [F22 verification](#f22-verification) |
+| F22a | Current development release | Live | Applied migrations 020–021 and verified the canonical Cloud Run UI release, health, readiness, and the Secret Manager binding for the fallback. [F22 verification](#f22-verification) |
 | F22b | Two-account creator acceptance | Partial | Hosted sign-in, owner isolation, command replay, exact approvals, worker recovery, and tagged private playback passed. A storyboard planned from a saved narration reached private review and export on the acceptance revision. [F22 verification](#f22-verification) |
-| F22b1 | Topic-only storyboard planning | Partial | RAM versus storage and thermostat feedback reached exact approval and reopened in Chrome on `storyboard-v3`. A local OpenAI fallback run validated the bicycle-brake topic. Hosted fallback verification remains open. [Planner verification](#f22b-topic-only-storyboard-planning) |
+| F22b1 | Topic-only storyboard planning | Complete | The hosted bicycle-brake request fell back to GPT-6 Luna. Chrome verified the saved candidate, same-key replay, exact approval, reopening, and denial for a second account. [Planner verification](#f22b-topic-only-storyboard-planning) |
 | F22b2 | Tagged private browser playback | Complete | The dedicated Cloudflare Worker played a private MP4 and served a checksum-matched download in Chrome. A second account was denied a playback grant. [Preview media verification](#f22b-preview-media-gateway) |
-| F22c | Hosted generation benchmarks | Partial | Five benchmark timings and an export and caption sync audit of eight exports across seven topics are recorded. Benchmark median time to review was 196 seconds and sample p95 was 208 seconds. The live PRD topic evaluation awaits provider capacity. [Quality evaluation](#f22c-quality-evaluation) |
-| F22d | Live Instagram acceptance | Immediate Reel verified | Published the approved 87.23-second discount Reel to `@videxplains`. Meta verified the account, caption, Reel type, and permalink. [Live Reel verification](#f22d-live-instagram-preflight) |
+| F22c | Hosted generation benchmarks | Partial | Recorded five hosted benchmark timings and audited eight exports. Ran live storyboard checks on 20 topics. The full set still needs narration, export, and playback review. [Quality evaluation](#f22c-quality-evaluation) |
+| F22d | Live Instagram acceptance | Immediate and scheduled delivery verified | The approved discount Reel published immediately, and the three-month book-count Reel published on schedule to `@videxplains`. [Live Reel verification](#f22d-live-instagram-preflight) |
 
 ## F01 implementation record
 
@@ -493,7 +493,11 @@ Gemini 3.1 Flash-Lite and Gemini 3.5 Flash-Lite both returned HTTP 503 on a boun
 
 On December 8, Chrome again returned `PROVIDER_LIMIT` for a fresh bicycle-brake draft. A minimal request with the development Gemini configuration returned HTTP 429 and identified `GenerateRequestsPerDayPerProjectPerModel-FreeTier` with a daily limit of 20 requests for Gemini 3.6 Flash. The next daily quota reset was due at 1:30 p.m. IST on December 8. Budget subsequent live quality batches by provider calls, including any repair calls. [Gemini rate limits](https://aistudio.google.com/docs/rate-limits)
 
-With a simulated Gemini 503, the server sent the bicycle rim brake topic to live GPT-6 Luna. With low reasoning effort, the model returned a validated four-scene plan containing 223 spoken words on the first attempt. Live calls also returned four idea suggestions after a simulated 429 and changed only the selected story scene title after a simulated 503. Ten targeted tests passed, covering provider order, rate limits, timeouts, credential isolation, and repair. An isolated MongoDB replica set passed migration 020, migration replay, legacy candidate reads, and persistence of OpenAI provider metadata. Cloud Run configuration and the shared database still need the fallback rollout. [Fallback setup](README.md#idea-studio)
+With a simulated Gemini 503, the server sent the bicycle rim brake topic to live GPT-6 Luna. With low reasoning effort, the model returned a validated four-scene plan containing 223 spoken words on the first attempt. Live calls also returned four idea suggestions after a simulated 429 and changed only the selected story scene title after a simulated 503. Ten targeted tests passed, covering provider order, rate limits, timeouts, credential isolation, and repair. An isolated MongoDB replica set passed migration 020, migration replay, legacy candidate reads, and persistence of OpenAI provider metadata. [Fallback setup](README.md#idea-studio)
+
+On December 10, deployed the updated Studio image from commit `fbd3ab9`. The canonical app and both preview URLs received the compatible web image before the shared Atlas database was migrated. Migrations 020–021 passed verification using the runtime account. Cloud Run revision `videxplain-web-openai-db09` binds OpenAI through a pinned Secret Manager version and serves 100% of canonical traffic. Readiness passed and unsigned scheduler ticks returned HTTP 404. [Cloud Build](https://console.cloud.google.com/cloud-build/builds;region=asia-south1/9ddd89ef-2d87-42c5-af0d-8128f8bae816?project=361226363653)
+
+Chrome signed in with two disposable accounts on the canonical app. A topic-only bicycle-brake request configured for Gemini 3.8 Flash saved a GPT-6 Luna storyboard in 19 seconds with 194 spoken words. Same-key replay returned the original receipt. The owner approved the exact version and reopened it, and a second account was denied access. All 11 targeted planner tests passed. Cloud Logging recorded an authenticated Scheduler request returning HTTP 200 on the deployed revision. [Live Studio](https://videxplain-web-361226363653.asia-south1.run.app)
 
 A fresh two-account hosted retest passed sign-in, origin enforcement, draft reload, and account isolation. Generation for the bicycle-brake topic returned `PROVIDER_UNAVAILABLE` before a candidate was saved.
 
@@ -507,7 +511,11 @@ The canonical deployment template uses its original gateway and signing referenc
 
 ### F22c quality evaluation
 
-The live 20-topic run is open after the bicycle-brake retest reached the provider limit. Evaluate each topic from idea through private export and record factual accuracy, narration clarity, visual readability, caption synchronization, and MP4 profile and duration. Capture idea-to-storyboard and approved-storyboard-to-review times separately. [PRD acceptance plan](PRD.md#13-quality-evaluation-and-acceptance-plan)
+The live planning stage covered 20 topics on December 9. On the first run, 18 produced valid storyboards. Gemini produced five and the OpenAI fallback produced 13. The remaining two plans failed on narration length or a motion cue. The acceleration topic passed a live Gemini retest. The renewable-energy topic failed Gemini validation again and passed with live GPT-6 Luna after a simulated Gemini outage.
+
+All 20 topics produced valid plans across the first run and retests. The 19 remaining exports require about 21,068 characters of speech. On December 10, ElevenLabs reported 1,537 included characters remaining. Full export and playback review remain open. Review each result for factual accuracy, narration clarity, visual readability, caption synchronization, and MP4 profile and duration. Capture idea-to-storyboard and approved-storyboard-to-review times separately. [PRD acceptance plan](PRD.md#13-quality-evaluation-and-acceptance-plan)
+
+The bicycle-brake plan used 943 speech characters and rendered locally with four scenes. The 69.77-second private MP4 passed the 1080 × 1920 H.264 and AAC checks. Its VTT contained 32 ordered, nonoverlapping cues within the video duration.
 
 | Coverage | Topics |
 | --- | --- |
@@ -629,3 +637,5 @@ The desktop and mobile Stitch screens are the design reference for future UI sli
 | 2026-12-08 | F20d | Activated and verified the live minute scheduler and queued the first approved scheduled Reel | [F20 verification](#f20-verification) |
 | 2026-12-09 | F20d | Verified automatic delivery of the first approved scheduled Reel | [Published Reel](https://www.instagram.com/reel/Dgt8FYqu9HJ/) |
 | 2026-12-09 | F21 | Updated shared buttons, forms, project cards, and responsive workspace navigation | [F21 verification](#f21-verification) |
+| 2026-12-09 | F22c | Ran live storyboard planning on 20 PRD topics and retested two validation failures | [Quality evaluation](#f22c-quality-evaluation) |
+| 2026-12-10 | F21, F22a, F22b1 | Deployed the Studio UI, applied migrations 020–021, and verified live OpenAI fallback and exact approval in Chrome | [Planner verification](#f22b-topic-only-storyboard-planning) |
