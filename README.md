@@ -11,7 +11,7 @@ npm ci
 npm run dev
 ```
 
-Open [localhost:3000](http://localhost:3000). The landing page, public API explainer, and process liveness endpoint work without environment variables. Sign-in and the private dashboard require the database and auth setup below.
+Open [localhost:3002](http://localhost:3002). Both `npm run dev` and `npm start` default to port `3002` and accept a `PORT` environment override. Update `BETTER_AUTH_URL` to match if you use a different local port. The landing page, public API explainer, and process liveness endpoint work without environment variables. Sign-in and the private dashboard require the database and auth setup below.
 
 ## Database foundation
 
