@@ -15,6 +15,7 @@ import {
   issueAccountRecovery,
   provisionAccount,
 } from "../src/auth/operator.ts";
+import { maxPasswordLength, minPasswordLength } from "../src/auth/password-policy.ts";
 import {
   createDatabaseClient,
   DatabaseConfigurationError,
@@ -42,7 +43,7 @@ async function readPassword() {
       for await (const line of lines) return line;
       return "";
     }
-    process.stderr.write("Password (12–128 characters, hidden): ");
+    process.stderr.write(`Password (${minPasswordLength}–${maxPasswordLength} characters, hidden): `);
     const password = await lines.question("");
     process.stderr.write("\nConfirm password (hidden): ");
     const confirmation = await lines.question("");
@@ -99,7 +100,7 @@ try {
       });
       if (!input.success) {
         throw new AccountOperatorError(
-          "Enter a valid email, name, operator reference, and password of 12–128 characters.",
+          `Enter a valid email, name, operator reference, and password of ${minPasswordLength}–${maxPasswordLength} characters.`,
         );
       }
       console.log(`Account ${await provisionAccount(db, engine, input.data)}.`);

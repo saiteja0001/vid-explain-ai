@@ -5,6 +5,7 @@ import { HttpError, readJson, verifyOrigin } from "@/src/http";
 import { findActiveAccess } from "./access";
 import { passwordResetInput, readAuthConfig, signInInput } from "./config";
 import { signInWithPassword } from "./engine";
+import { maxPasswordLength, minPasswordLength } from "./password-policy";
 import { getWebAuth, readAdmittedSession } from "./runtime";
 import { reserveSignInAttempt, SignInRateLimitError } from "./throttle";
 
@@ -170,7 +171,7 @@ export function resetPassword(request: Request) {
       throw new HttpError(
         422,
         "VALIDATION_FAILED",
-        "Use a recovery link and a new password of 12–128 characters.",
+        `Use a recovery link and a new password of ${minPasswordLength}–${maxPasswordLength} characters.`,
       );
     }
 

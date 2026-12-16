@@ -2342,7 +2342,7 @@ test("invite-only accounts, private sessions, throttling and revocation", async 
       403,
     );
     assert.equal(
-      (await post(recoveryPath, { token, newPassword: "short" })).status,
+      (await post(recoveryPath, { token, newPassword: "X".repeat(11) })).status,
       422,
     );
     for (let attempt = 0; attempt < 5; attempt++) {

@@ -11,6 +11,7 @@ import {
   sessionCookiePrefix,
   type signInInput,
 } from "./config.ts";
+import { maxPasswordLength, minPasswordLength } from "./password-policy.ts";
 
 type AuthEngineOptions = {
   allowProvisioning?: boolean;
@@ -33,8 +34,8 @@ export function createAuthEngine(
       enabled: true,
       disableSignUp: !options.allowProvisioning,
       autoSignIn: false,
-      minPasswordLength: 12,
-      maxPasswordLength: 128,
+      minPasswordLength,
+      maxPasswordLength,
       resetPasswordTokenExpiresIn: recoveryLinkLifetimeSeconds,
       revokeSessionsOnPasswordReset: true,
       sendResetPassword: captureRecoveryToken

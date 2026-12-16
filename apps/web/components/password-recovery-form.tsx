@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { type FormEvent, useState, useSyncExternalStore } from "react";
+import { maxPasswordLength, minPasswordLength } from "@/src/auth/password-policy";
 
 function subscribeToFragment(onChange: () => void) {
   window.addEventListener("hashchange", onChange);
@@ -94,8 +95,8 @@ export function PasswordRecoveryForm() {
           type="password"
           autoComplete="new-password"
           required
-          minLength={12}
-          maxLength={128}
+          minLength={minPasswordLength}
+          maxLength={maxPasswordLength}
         />
       </label>
       <label>
@@ -105,8 +106,8 @@ export function PasswordRecoveryForm() {
           type="password"
           autoComplete="new-password"
           required
-          minLength={12}
-          maxLength={128}
+          minLength={minPasswordLength}
+          maxLength={maxPasswordLength}
         />
       </label>
       {error && (

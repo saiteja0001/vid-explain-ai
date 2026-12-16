@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { maxPasswordLength, minPasswordLength } from "./password-policy.ts";
 
 export const sessionCookiePrefix = "videxplain";
 export const recoveryLinkLifetimeSeconds = 15 * 60;
@@ -11,9 +12,9 @@ export const emailAddress = z
   .pipe(z.email());
 export const signInInput = z.strictObject({
   email: emailAddress,
-  password: z.string().min(1).max(128),
+  password: z.string().min(1).max(maxPasswordLength),
 });
-const newPassword = z.string().min(12).max(128);
+const newPassword = z.string().min(minPasswordLength).max(maxPasswordLength);
 export const passwordResetInput = z.strictObject({
   token: z.string().regex(/^[a-zA-Z0-9_-]{24,128}$/),
   newPassword,
