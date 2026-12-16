@@ -244,6 +244,7 @@ export function VideoReview({
   ownerId,
   revisionEnabled,
   publishingEnabled = false,
+  instagramSettingsUrl,
   focusedPublication,
 }: {
   initial: VideoPage;
@@ -251,6 +252,7 @@ export function VideoReview({
   ownerId: string;
   revisionEnabled?: boolean;
   publishingEnabled?: boolean;
+  instagramSettingsUrl?: string;
   focusedPublication?: string;
 }) {
   const [page, setPage] = useState(initial);
@@ -514,6 +516,7 @@ export function VideoReview({
           video={video}
           ownerId={ownerId}
           enabled={publishingEnabled}
+          settingsUrl={instagramSettingsUrl}
           focusedPublication={focusedPublication}
         />
       )}

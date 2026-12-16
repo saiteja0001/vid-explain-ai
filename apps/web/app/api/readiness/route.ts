@@ -13,7 +13,7 @@ import {
   verifyIdeaSuggestionSchema,
   verifyProjectSchema,
 } from "@/src/projects/migration";
-import { publishingConfig } from "@/src/publishing/config";
+import { publishingRequestConfig } from "@/src/publishing/config";
 import { verifyPublishingSchema, verifySchedulingSchema } from "@/src/publishing/migration";
 import { verifyStoryboardEditorSchema } from "@/src/storyboards/editor-migration";
 import { verifyStoryboardSchema } from "@/src/storyboards/migration";
@@ -29,7 +29,9 @@ export async function GET() {
     const signal = AbortSignal.timeout(5_000);
     const authOrigin = parseAuthOrigin(process.env.BETTER_AUTH_URL);
     const publishing = process.env.INSTAGRAM_PUBLISH_ENABLED === "1";
-    if (publishing && (!authOrigin || !publishingConfig(authOrigin.origin)))
+    const publishingRequest =
+      authOrigin && publishingRequestConfig(authOrigin.origin);
+    if (publishing && !publishingRequest)
       return Response.json({ status: "not_ready" }, { status: 503, headers });
     await Promise.all([
       verifyDatabaseFoundation(db, signal),
@@ -41,7 +43,7 @@ export async function GET() {
       verifyStoryboardVersionSchemas(db, signal),
       verifyMediaSchema(db, signal),
       verifyGenerationSchema(db, signal),
-      ...(authOrigin && instagramConfig(authOrigin.origin)
+      ...(publishingRequest || (authOrigin && instagramConfig(authOrigin.origin))
         ? [verifyInstagramSchema(db, signal)]
         : []),
       ...(publishing ? [verifyPublishingSchema(db, signal), verifySchedulingSchema(db, signal)] : []),

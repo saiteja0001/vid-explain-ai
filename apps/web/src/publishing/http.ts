@@ -11,7 +11,11 @@ import {
   validate,
 } from "../projects/http";
 import { ensureVideoSchema } from "../videos/migration";
-import { type PublishingConfig, publishingConfig } from "./config";
+import {
+  type PublishingConfig,
+  publishingConfig,
+  publishingRequestConfig,
+} from "./config";
 import {
   actionInput,
   createInput,
@@ -61,7 +65,7 @@ export function create(request: Request) {
         request.headers.get("Idempotency-Key"),
       );
       const input = validate(createInput, await readJson(request));
-      const publishing = publishingConfig(config.origin);
+      const publishing = publishingRequestConfig(config.origin);
       await ensurePublishingSchema(db);
       if (publishing) await ensureVideoSchema(db);
       const { data, replayed } = await createIntent(
@@ -73,7 +77,7 @@ export function create(request: Request) {
       );
       headers.set("Location", `/api/publish-intents/${data.id}`);
       if (replayed) headers.set("Idempotency-Replayed", "true");
-      wake(db, publishing);
+      wake(db, publishingConfig(config.origin));
       return Response.json(
         { data, meta: { requestId } },
         { status: 201, headers },
@@ -139,7 +143,7 @@ export function change(
         actionInput,
         await readJson(request),
       );
-      const publishing = publishingConfig(config.origin);
+      const publishing = publishingRequestConfig(config.origin);
       if (publishing && action === "retry") await ensureVideoSchema(db);
       const { data, replayed } = await changeIntent(
         db,
@@ -151,7 +155,7 @@ export function change(
         publishing,
       );
       if (replayed) headers.set("Idempotency-Replayed", "true");
-      wake(db, publishing);
+      wake(db, publishingConfig(config.origin));
       return Response.json({ data, meta: { requestId } }, { headers });
     },
     ensurePublishingSchema,
@@ -169,7 +173,7 @@ export function replace(request: Request, route: Route) {
         request.headers.get("Idempotency-Key"),
       );
       const input = validate(replaceInput, await readJson(request));
-      const publishing = publishingConfig(config.origin);
+      const publishing = publishingRequestConfig(config.origin);
       if (publishing) await ensureVideoSchema(db);
       const { data, replayed } = await replaceIntent(
         db,
@@ -180,7 +184,7 @@ export function replace(request: Request, route: Route) {
         publishing,
       );
       if (replayed) headers.set("Idempotency-Replayed", "true");
-      wake(db, publishing);
+      wake(db, publishingConfig(config.origin));
       return Response.json({ data, meta: { requestId } }, { headers });
     },
     ensurePublishingSchema,

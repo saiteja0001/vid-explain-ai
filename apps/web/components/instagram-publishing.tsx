@@ -181,11 +181,13 @@ export function InstagramPublishing({
   video,
   ownerId,
   enabled,
+  settingsUrl,
   focusedPublication,
 }: {
   video: VideoView;
   ownerId: string;
   enabled: boolean;
+  settingsUrl?: string;
   focusedPublication?: string;
 }) {
   const storageKey = `videxplain:publish:v1:${ownerId}:${video.id}`;
@@ -535,7 +537,7 @@ export function InstagramPublishing({
       {enabled && historyReady && !connection?.publishingAvailable && (
         <a
           className="button button-secondary"
-          href={`/settings/instagram?project=${video.projectId}`}
+          href={settingsUrl ?? `/settings/instagram?project=${video.projectId}`}
         >
           {currentAccount ? "Reconnect Instagram" : "Connect Instagram"}
         </a>

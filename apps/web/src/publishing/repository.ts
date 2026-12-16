@@ -15,7 +15,7 @@ import {
   readReadyVideoMedia,
   readVideoInSession,
 } from "../videos/repository.ts";
-import type { PublishingConfig } from "./config.ts";
+import type { PublishingRequestConfig } from "./config.ts";
 import {
   deliveryWindowMs,
   type PublishAction,
@@ -265,7 +265,7 @@ async function approvedPublication(
   session: ClientSession,
   ownerId: string,
   input: PublishInput,
-  config: PublishingConfig,
+  config: PublishingRequestConfig,
   existingId?: string,
 ) {
   const { projectId, payload } = input;
@@ -341,7 +341,7 @@ export function createIntent(
   ownerId: string,
   key: string,
   input: PublishInput,
-  config: PublishingConfig | null,
+  config: PublishingRequestConfig | null,
 ) {
   return command(db, ownerId, key, ["create", input], async (session) => {
     if (!config) throw disabled();
@@ -418,7 +418,7 @@ export function replaceIntent(
   id: string,
   key: string,
   input: ReplaceInput,
-  config: PublishingConfig | null,
+  config: PublishingRequestConfig | null,
 ) {
   return command(
     db,
@@ -459,7 +459,7 @@ export function changeIntent(
   key: string,
   action: PublishAction,
   expectedRevision: number,
-  config: PublishingConfig | null,
+  config: PublishingRequestConfig | null,
 ) {
   return command(
     db,

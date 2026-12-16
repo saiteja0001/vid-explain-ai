@@ -5,7 +5,7 @@ import { VideoReview } from "@/components/video-review";
 import { getWebAuth, readAdmittedSession } from "@/src/auth/runtime";
 import { HttpError } from "@/src/http";
 import { projectId } from "@/src/projects/contracts";
-import { publishingConfig } from "@/src/publishing/config";
+import { publishingRequestConfig } from "@/src/publishing/config";
 import { intentId } from "@/src/publishing/contracts";
 import { videoIdPattern } from "@/src/videos/contracts";
 import { ensureVideoSchema } from "@/src/videos/migration";
@@ -33,6 +33,7 @@ export default async function VideoReviewPage({
     notFound();
   const { db, config } = await getWebAuth();
   const ownerId = auth.data.user.id;
+  const publishing = publishingRequestConfig(config.origin);
   try {
     await ensureVideoSchema(db);
     const initial = await listVideos(db, { ownerId, projectId: id.data });
@@ -76,7 +77,8 @@ export default async function VideoReviewPage({
             current={current}
             ownerId={ownerId}
             revisionEnabled={process.env.VIDEO_RENDER_MODE === "local"}
-            publishingEnabled={Boolean(publishingConfig(config.origin))}
+            publishingEnabled={Boolean(publishing)}
+            instagramSettingsUrl={`${publishing?.studioOrigin ?? ""}/settings/instagram?project=${id.data}`}
             focusedPublication={focusedPublication}
           />
         </section>

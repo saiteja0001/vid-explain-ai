@@ -31,7 +31,10 @@ import {
   hash,
   listProjects,
 } from "../src/projects/repository.ts";
-import { publishingConfig } from "../src/publishing/config.ts";
+import {
+  publishingConfig,
+  publishingRequestConfig,
+} from "../src/publishing/config.ts";
 import { createInput } from "../src/publishing/contracts.ts";
 import {
   applyPublishingSchema,
@@ -80,6 +83,50 @@ const config = publishingConfig("https://studio.example.test", env);
 assert.ok(config);
 const setup = config;
 const token = "fixture-instagram-token";
+
+test("additional Studio hosts can queue publications without running a publisher", () => {
+  const local = "http://localhost:3002";
+  const studio = "https://studio.example.test";
+  const submitter = {
+    ...env,
+    INSTAGRAM_PUBLISH_STUDIO_ORIGIN: studio,
+    MEDIA_GATEWAY_URL: "http://127.0.0.1:8787",
+    INSTAGRAM_PUBLISH_SCHEDULER_SECRET: "",
+  };
+  const request = publishingRequestConfig(local, submitter);
+  assert.equal(request?.studioOrigin, studio);
+  assert.equal(request?.instagram.redirect, `${studio}/api/instagram/callback`);
+  assert.equal(publishingConfig(local, submitter), null);
+  assert.equal(
+    publishingConfig(local, {
+      ...submitter,
+      MEDIA_GATEWAY_URL: env.MEDIA_GATEWAY_URL,
+      INSTAGRAM_PUBLISH_SCHEDULER_SECRET: env.INSTAGRAM_PUBLISH_SCHEDULER_SECRET,
+    }),
+    null,
+  );
+  assert.equal(
+    publishingRequestConfig(local, {
+      ...submitter,
+      INSTAGRAM_PUBLISH_ENABLED: "0",
+    }),
+    null,
+  );
+  assert.equal(
+    publishingRequestConfig(local, {
+      ...submitter,
+      INSTAGRAM_PUBLISH_STUDIO_ORIGIN: "http://localhost:3003",
+    }),
+    null,
+  );
+  assert.equal(
+    publishingRequestConfig(local, {
+      ...submitter,
+      INSTAGRAM_REDIRECT_URI: "https://wrong.example.test/api/instagram/callback",
+    }),
+    null,
+  );
+});
 
 test("Cloud Scheduler tokens are bound to the dedicated identity and tick URL", async () => {
   const origin = "https://studio.example.test";
@@ -791,10 +838,17 @@ test("reviewed publishing survives concurrent commands, credential changes and u
       await approveVideo(batchDestination),
       scheduledAt(27),
     );
+    const submittingStudio = publishingRequestConfig("http://localhost:3002", {
+      ...env,
+      INSTAGRAM_PUBLISH_STUDIO_ORIGIN: "https://studio.example.test",
+      MEDIA_GATEWAY_URL: "http://127.0.0.1:8787",
+      INSTAGRAM_PUBLISH_SCHEDULER_SECRET: "",
+    });
+    assert.ok(submittingStudio);
     const firstKey = randomUUID();
     const pair = await Promise.all([
-      createIntent(db, owner, firstKey, firstSchedule, setup),
-      createIntent(db, owner, firstKey, firstSchedule, setup),
+      createIntent(db, owner, firstKey, firstSchedule, submittingStudio),
+      createIntent(db, owner, firstKey, firstSchedule, submittingStudio),
     ]);
     const scheduled = pair[0].data;
     assert.equal(scheduled.state, "scheduled");
@@ -871,7 +925,7 @@ test("reviewed publishing survives concurrent commands, credential changes and u
         scheduled.id,
         replaceKey,
         replacement,
-        setup,
+        submittingStudio,
       )
     ).data;
     assert.equal(replaced.videoId, renewedAsset.payload.videoId);
@@ -939,7 +993,7 @@ test("reviewed publishing survives concurrent commands, credential changes and u
         randomUUID(),
         "retry",
         reconnecting.revision,
-        setup,
+        submittingStudio,
       )
     ).data;
     assert.equal(restored.state, "scheduled");

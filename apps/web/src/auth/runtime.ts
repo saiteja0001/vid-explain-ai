@@ -1,7 +1,7 @@
 import "server-only";
 import { getSessionCookie } from "better-auth/cookies";
 import { getApplicationDatabase } from "@/src/db/client";
-import { publishingConfig } from "@/src/publishing/config";
+import { publishingRequestConfig } from "@/src/publishing/config";
 import { findActiveAccess } from "./access";
 import { readAuthConfig, sessionCookiePrefix } from "./config";
 import { createAuthEngine } from "./engine";
@@ -43,7 +43,7 @@ export async function readAdmittedSession(headers: Headers) {
       workspaceId: id,
       capabilities: {
         generation: false,
-        instagramPublishing: Boolean(publishingConfig(config.origin)),
+        instagramPublishing: Boolean(publishingRequestConfig(config.origin)),
       },
     },
   } as const;

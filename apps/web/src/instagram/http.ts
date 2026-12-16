@@ -4,7 +4,7 @@ import { getWebAuth, readAdmittedSession } from "../auth/runtime";
 import { HttpError, readJson } from "../http";
 import { commandKey, projectId } from "../projects/contracts";
 import { emptyQuery, projectResponse, validate } from "../projects/http";
-import { publishingConfig } from "../publishing/config";
+import { publishingRequestConfig } from "../publishing/config";
 import { instagramConfig } from "./config";
 import { ensureInstagramSchema } from "./migration";
 import {
@@ -81,6 +81,7 @@ export function connection(request: Request) {
           "Sign in with the account that opened this page.",
         );
       const provider = instagramConfig(config.origin);
+      const publishing = publishingRequestConfig(config.origin);
       headers.set("X-Instagram-Configured", String(Boolean(provider)));
       headers.set("X-Instagram-Provider", "instagram");
       return Response.json(
@@ -88,8 +89,8 @@ export function connection(request: Request) {
           data: await readConnection(
             db,
             owner,
-            provider ?? undefined,
-            Boolean(publishingConfig(config.origin)),
+            provider ?? publishing?.instagram,
+            Boolean(publishing),
           ),
           meta: { requestId },
         },
