@@ -1,6 +1,7 @@
 import { headers } from "next/headers";
 import { notFound, redirect } from "next/navigation";
 import { IdeaEditor } from "@/components/idea-editor";
+import { ProjectNavigation } from "@/components/project-navigation";
 import { SiteShell } from "@/components/site-shell";
 import { getWebAuth, readAdmittedSession } from "@/src/auth/runtime";
 import { HttpError } from "@/src/http";
@@ -8,6 +9,7 @@ import { projectId } from "@/src/projects/contracts";
 import { ensureIdeaDraftSchema } from "@/src/projects/migration";
 import { voicePreset } from "@/src/projects/providers";
 import { getIdeaDraft, getProject } from "@/src/projects/repository";
+import { findStoryboardForRevision } from "@/src/storyboards/repository";
 
 export const metadata = { title: "Idea" };
 
@@ -29,6 +31,10 @@ export default async function IdeaPage({
       getProject(db, owner, id.data),
       getIdeaDraft(db, owner, id.data),
     ]);
+    const availableStoryboardId =
+      draft.editablePlan && !draft.planStale
+        ? null
+        : await findStoryboardForRevision(db, owner, id.data, draft.revision);
     return (
       <SiteShell
         workspace
@@ -42,21 +48,12 @@ export default async function IdeaPage({
         <section className="content-state studio-page">
           <div className="studio-heading">
             <h1>{project.title}</h1>
-            <nav className="project-steps" aria-label="Project workflow">
-              <span aria-current="step">Idea</span>
-              {draft.editablePlan && (
-                <a href={`/projects/${id.data}/storyboard`}>Storyboard</a>
-              )}
-              {(project.latestReadyVideoId ||
-                process.env.VIDEO_RENDER_MODE === "local") && (
-                <a href={`/projects/${id.data}/video`}>Video</a>
-              )}
-              <a href={`/projects/${id.data}/media`}>Media</a>
-            </nav>
+            <ProjectNavigation projectId={id.data} current="idea" />
           </div>
           <IdeaEditor
             key={id.data}
             initial={draft}
+            availableStoryboardId={availableStoryboardId}
             projectId={id.data}
             ownerId={owner}
             voice={voicePreset}

@@ -1,7 +1,7 @@
 import { parseAuthOrigin } from "@/src/auth/config";
 import { getApplicationDatabase } from "@/src/db/client";
 import { verifyDatabaseFoundation } from "@/src/db/foundation";
-import { instagramConfig } from "@/src/instagram/config";
+import { instagramConnectionConfig } from "@/src/instagram/config";
 import { verifyInstagramSchema } from "@/src/instagram/migration";
 import {
   verifyGenerationSchema,
@@ -33,6 +33,9 @@ export async function GET() {
       authOrigin && publishingRequestConfig(authOrigin.origin);
     if (publishing && !publishingRequest)
       return Response.json({ status: "not_ready" }, { status: 503, headers });
+    const instagram =
+      publishingRequest ||
+      (authOrigin && instagramConnectionConfig(authOrigin.origin));
     await Promise.all([
       verifyDatabaseFoundation(db, signal),
       verifyProjectSchema(db, signal),
@@ -43,9 +46,7 @@ export async function GET() {
       verifyStoryboardVersionSchemas(db, signal),
       verifyMediaSchema(db, signal),
       verifyGenerationSchema(db, signal),
-      ...(publishingRequest || (authOrigin && instagramConfig(authOrigin.origin))
-        ? [verifyInstagramSchema(db, signal)]
-        : []),
+      ...(instagram ? [verifyInstagramSchema(db, signal)] : []),
       ...(publishing ? [verifyPublishingSchema(db, signal), verifySchedulingSchema(db, signal)] : []),
       ...(process.env.VIDEO_RENDER_MODE === "local"
         ? [verifyRenderSchema(db, signal)]

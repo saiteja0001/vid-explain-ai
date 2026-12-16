@@ -1,5 +1,6 @@
 import { headers } from "next/headers";
 import { notFound, redirect } from "next/navigation";
+import { ProjectNavigation } from "@/components/project-navigation";
 import { SiteShell } from "@/components/site-shell";
 import { StoryboardEditor } from "@/components/storyboard-editor";
 import { getWebAuth, readAdmittedSession } from "@/src/auth/runtime";
@@ -7,7 +8,11 @@ import { HttpError } from "@/src/http";
 import { projectId } from "@/src/projects/contracts";
 import { getIdeaDraft, getProject } from "@/src/projects/repository";
 import { ensureStoryboardEditorSchema } from "@/src/storyboards/editor-migration";
-import { getStoryboard } from "@/src/storyboards/repository";
+import {
+  findStoryboardForRevision,
+  getStoryboard,
+  storyboardHashes,
+} from "@/src/storyboards/repository";
 
 export const metadata = { title: "Storyboard editor" };
 
@@ -23,12 +28,23 @@ export default async function StoryboardEditorPage({
   const { db } = await getWebAuth();
   await ensureStoryboardEditorSchema(db);
   const ownerId = session.data.user.id;
-  const idea = `/projects/${id.data}/idea`;
   try {
     const [project, draft] = await Promise.all([
       getProject(db, ownerId, id.data),
       getIdeaDraft(db, ownerId, id.data),
     ]);
+    const contentHash =
+      draft.editablePlan && !draft.planStale
+        ? storyboardHashes(draft.editablePlan).contentHash
+        : undefined;
+    const reviewId = await findStoryboardForRevision(
+      db,
+      ownerId,
+      id.data,
+      draft.revision,
+      { contentHash },
+    );
+    if (!draft.editablePlan && reviewId) redirect(`/storyboards/${reviewId}`);
     const source = draft.sourceStoryboardId
       ? await getStoryboard(db, ownerId, draft.sourceStoryboardId)
       : undefined;
@@ -37,28 +53,22 @@ export default async function StoryboardEditorPage({
         workspace
         fullNavigation
         navigation={
-          <a className="navigation-link" href={idea}>
-            Back to idea
+          <a className="navigation-link" href="/dashboard">
+            Project library
           </a>
         }
       >
         <section className="content-state studio-page">
           <div className="studio-heading">
-            <h1>{project.title}</h1>
-            <nav aria-label="Project workflow" className="project-steps">
-              <a href={idea}>Idea</a>
-              <span aria-current="step">Storyboard</span>
-              {(project.latestReadyVideoId ||
-                process.env.VIDEO_RENDER_MODE === "local") && (
-                <a href={`/projects/${id.data}/video`}>Video</a>
-              )}
-              <a href={`/projects/${id.data}/media`}>Media</a>
-            </nav>
+            <h1>Edit storyboard</h1>
+            <p>{project.title}</p>
+            <ProjectNavigation projectId={id.data} current="storyboard" />
           </div>
           <StoryboardEditor
             initial={draft}
             projectId={id.data}
             ownerId={ownerId}
+            reviewVersionId={reviewId}
             source={
               source
                 ? {

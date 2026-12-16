@@ -123,6 +123,28 @@ export function storyboardRequestHash(
   );
 }
 
+export async function findStoryboardForRevision(
+  db: Db,
+  ownerId: string,
+  projectId: string,
+  revision: number,
+  {
+    contentHash,
+    session,
+  }: { contentHash?: string; session?: ClientSession } = {},
+) {
+  const row = await candidates(db).findOne(
+    {
+      ownerId,
+      projectId,
+      sourceDraftRevision: revision,
+      ...(contentHash && { contentHash }),
+    },
+    { session, sort: newestFirst, projection: { _id: 1 } },
+  );
+  return row?._id ?? null;
+}
+
 export function acceptStoryboard(
   db: Db,
   ownerId: string,
@@ -179,6 +201,22 @@ export function acceptStoryboard(
               {
                 currentRevision: draft.revision,
               },
+            );
+          if (
+            !revisionCommand &&
+            ((draft.editablePlan && !draft.planStale) ||
+              (await findStoryboardForRevision(
+                db,
+                ownerId,
+                projectId,
+                revision,
+                { session },
+              )))
+          )
+            throw new HttpError(
+              409,
+              "STORYBOARD_ALREADY_EXISTS",
+              "A storyboard is ready for this idea. Open the saved storyboard to continue.",
             );
           if (!draft.topic.trim())
             throw new HttpError(

@@ -118,12 +118,14 @@ export function GenerationPanel({
   jobId,
   renderingEnabled = false,
   statusOnly = false,
+  storyboardTitle,
 }: {
   owner: Owner;
   input: GenerationInput | null;
   jobId?: string;
   renderingEnabled?: boolean;
   statusOnly?: boolean;
+  storyboardTitle?: string;
 }) {
   const [job, setJob] = useState<JobView | null>(null);
   const [refresh, setRefresh] = useState(0);
@@ -229,13 +231,41 @@ export function GenerationPanel({
     update();
   }
   const active = activeStates.some((state) => state === job?.state);
+  const sameVersion = Boolean(
+    input && job?.storyboardId === input.storyboardId,
+  );
+  const outputReady = sameVersion && Boolean(job?.output);
+  const prepared = sameVersion && job?.errorCode === "RENDERER_NOT_CONNECTED";
   const cancellationJobs = new Set(recoverableJobs);
   if (job) cancellationJobs.add(job.id);
+  if (
+    !statusOnly &&
+    !input &&
+    !job &&
+    !readError &&
+    !command.command &&
+    cancellationJobs.size === 0 &&
+    !confirmedCancellation
+  )
+    return null;
   return (
-    <section className="studio-card version-panel">
-      <h2>{renderingEnabled ? "Generation timeline" : "Prepare generation"}</h2>
-      {!statusOnly && !input && (
-        <p>Approve a current storyboard version to prepare generation.</p>
+    <section
+      className={
+        input
+          ? "studio-card version-panel storyboard-next-action"
+          : "studio-card version-panel"
+      }
+    >
+      <h2>{statusOnly ? "Generation timeline" : "Video generation"}</h2>
+      {input && !loaded && !readError && (
+        <p role="status">Checking generation status…</p>
+      )}
+      {input && loaded && !sameVersion && !confirming && !command.command && (
+        <p>
+          {renderingEnabled
+            ? "Generate a narrated video from this approved storyboard."
+            : "Check this approved version for rendering. This environment can run the check only."}
+        </p>
       )}
       {job && (
         <div>
@@ -268,6 +298,7 @@ export function GenerationPanel({
             <p>
               {Math.round(job.output.durationSeconds)} seconds ·{" "}
               <a
+                className={outputReady ? "button button-primary" : undefined}
                 href={`/projects/${owner.projectId}/video?version=${videoIdForJob(job.id)}`}
               >
                 Review video
@@ -314,14 +345,20 @@ export function GenerationPanel({
         </button>
       ) : confirming ? (
         <section
-          className="version-panel"
+          className="generation-confirmation"
           aria-label="Confirm generation preparation"
         >
+          <h3>
+            {renderingEnabled
+              ? "Confirm video generation"
+              : "Confirm preparation check"}
+          </h3>
+          {storyboardTitle && <p>Approved version · {storyboardTitle}</p>}
           {renderingEnabled ? (
             <>
               <p>
-                Generate narration and a vertical video from this approved
-                storyboard.
+                This job generates narration, renders the video, and adds the
+                finished version to the Video tab.
               </p>
               <label>
                 <input
@@ -333,7 +370,11 @@ export function GenerationPanel({
               </label>
             </>
           ) : (
-            <p>Queue a check of this approved storyboard before rendering.</p>
+            <p>
+              The worker checks the storyboard and its approval. When the check
+              completes, its result appears here. Rendering requires a connected
+              renderer.
+            </p>
           )}
           <div className="workspace-actions">
             <button
@@ -349,21 +390,31 @@ export function GenerationPanel({
               type="button"
               onClick={() => setConfirming(false)}
             >
-              Back
+              Cancel
             </button>
           </div>
         </section>
       ) : (
         input && (
           <button
-            className="button button-primary"
+            className={
+              outputReady || prepared
+                ? "button button-secondary"
+                : "button button-primary"
+            }
             type="button"
             disabled={
               !loaded || readError || !command.ready || command.busy || active
             }
             onClick={() => setConfirming(true)}
           >
-            {renderingEnabled ? "Generate video" : "Prepare generation"}
+            {renderingEnabled
+              ? outputReady
+                ? "Generate another video"
+                : "Generate video"
+              : prepared
+                ? "Run preparation again"
+                : "Prepare generation"}
           </button>
         )
       )}

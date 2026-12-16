@@ -145,11 +145,13 @@ export function StoryboardEditor({
   initial,
   projectId,
   ownerId,
+  reviewVersionId,
   source,
 }: {
   initial: Draft;
   projectId: string;
   ownerId: string;
+  reviewVersionId: string | null;
   source?: { id: string; contentHash: string; content: Plan };
 }) {
   const [saved, setSaved] = useState(initial);
@@ -279,113 +281,48 @@ export function StoryboardEditor({
 
   if (!plan)
     return (
-      <p>
-        Generate or choose a storyboard from the Idea Studio to start editing.
-      </p>
+      <section className="studio-card storyboard-next-action">
+        <h2>Start with an idea</h2>
+        <p>
+          Generate a storyboard in Idea Studio, then open it here to edit the
+          scenes.
+        </p>
+        <a
+          className="navigation-link primary-action"
+          href={`/projects/${projectId}/idea`}
+        >
+          Go to Idea
+        </a>
+      </section>
     );
   const words = plan.scenes.map((scene) => countSceneWords(scene));
   const seconds = (count: number) => Math.round((count * 60) / 150);
+  const matchesSource =
+    source?.id === saved.sourceStoryboardId && samePlan(plan, source.content);
+  const currentReviewId =
+    settled && saved.revision === initial.revision ? reviewVersionId : null;
+  const savedReviewId =
+    settled && !saved.planStale
+      ? (currentReviewId ?? (matchesSource ? source?.id : null))
+      : null;
   return (
     <div className="studio-columns storyboard-layout">
-      <div className="storyboard-main">
-        <details className="studio-card storyboard-fields">
-          <summary>Storyboard title and objective</summary>
-          <label>
-            Storyboard title
-            <input
-              maxLength={100}
-              value={plan.title}
-              onChange={(event) =>
-                setPlan({ ...plan, title: event.target.value })
-              }
-            />
-          </label>
-          <label>
-            Learning objective
-            <textarea
-              rows={2}
-              maxLength={500}
-              value={plan.learningObjective}
-              onChange={(event) =>
-                setPlan({ ...plan, learningObjective: event.target.value })
-              }
-            />
-          </label>
-        </details>
-        {plan.scenes.map((scene, index) => {
-          const path = `editablePlan.scenes.${index}`;
-          const issues = saved.validation.issues.filter(
-            (issue) => issue.path === path || issue.path.startsWith(`${path}.`),
-          );
-          return (
-            <article
-              className="studio-card storyboard-fields"
-              id={`scene-${scene.id}`}
-              key={scene.id}
-            >
-              <header className="scene-heading">
-                <h2>{scene.title || `Scene ${index + 1}`}</h2>
-                <span className="studio-metric">
-                  Scene {index + 1} · {seconds(words[index])}s est.
-                </span>
-              </header>
-              <ScenePreview visual={scene.visual} />
-              {issues.map((issue) => (
-                <p
-                  className="studio-warning"
-                  key={`${issue.path}:${issue.code}`}
-                >
-                  {issueText(issue)}
-                </p>
-              ))}
-              <label>
-                Scene title
-                <input
-                  maxLength={65}
-                  value={scene.title}
-                  onChange={(event) =>
-                    updateScene(scene.id, { title: event.target.value })
-                  }
-                />
-              </label>
-              <label>
-                Kicker
-                <input
-                  maxLength={35}
-                  value={scene.kicker}
-                  onChange={(event) =>
-                    updateScene(scene.id, { kicker: event.target.value })
-                  }
-                />
-              </label>
-              <label>
-                Narration
-                <textarea
-                  rows={4}
-                  maxLength={1400}
-                  value={scene.narration}
-                  onChange={(event) =>
-                    updateScene(scene.id, { narration: event.target.value })
-                  }
-                />
-              </label>
-              <details className="storyboard-fields">
-                <summary>On-screen text</summary>
-                <VisualText
-                  visual={scene.visual}
-                  change={(visual) => updateScene(scene.id, { visual })}
-                />
-              </details>
-            </article>
-          );
-        })}
-      </div>
       <aside className="storyboard-sidebar">
-        <div className="studio-card storyboard-status">
-          <h2>Storyboard details</h2>
+        <section className="studio-card storyboard-status storyboard-next-action">
+          <h2>Next step</h2>
+          <p>
+            {saved.planStale
+              ? currentReviewId
+                ? "A storyboard is ready for the updated idea. Review that version to continue."
+                : "The idea changed. Return to Idea to create a current storyboard."
+              : savedReviewId
+                ? "Review the saved storyboard to check its approval and video status."
+                : "Use Save and review to send these edits to approval. Video preparation opens after approval."}
+          </p>
           <p className="studio-metric">
-            Estimated narration{" "}
+            {plan.scenes.length} scenes ·{" "}
             {seconds(words.reduce((total, count) => total + count, 0))}s
+            estimated narration
           </p>
           <p role="status">
             {saving
@@ -396,8 +333,16 @@ export function StoryboardEditor({
                   ? "Save not confirmed"
                   : dirty
                     ? "Unsaved changes"
-                    : "Saved"}
+                    : "Working edits saved"}
           </p>
+          {settled &&
+            !saved.planStale &&
+            saved.validation.issues.length > 0 && (
+              <p className="studio-warning">
+                Fix the highlighted storyboard fields to enable saving a
+                version.
+              </p>
+            )}
           {saved.validation.issues
             .filter(
               ({ path }) => !/^editablePlan\.scenes\.\d+(\.|$)/.test(path),
@@ -446,34 +391,169 @@ export function StoryboardEditor({
               </button>
             </>
           )}
-          <details>
-            <summary>Jump to a scene</summary>
-            <nav aria-label="Storyboard scenes">
-              <ol>
-                {plan.scenes.map((scene, index) => (
-                  <li key={scene.id}>
-                    <a href={`#scene-${scene.id}`}>
-                      {scene.title || `Scene ${index + 1}`}
-                    </a>
-                  </li>
-                ))}
-              </ol>
-            </nav>
-          </details>
+          {saved.planStale && (
+            <a
+              className="navigation-link primary-action"
+              href={
+                currentReviewId
+                  ? `/storyboards/${currentReviewId}`
+                  : `/projects/${projectId}/idea`
+              }
+            >
+              {currentReviewId ? "Review updated storyboard" : "Go to Idea"}
+            </a>
+          )}
+          {savedReviewId && (
+            <a
+              className="navigation-link primary-action"
+              href={`/storyboards/${savedReviewId}?from=editor`}
+            >
+              Review saved version
+            </a>
+          )}
           <SaveStoryboardVersion
             owner={{ ownerId, projectId }}
             revision={saved.revision}
             hash={saved.contentHash}
+            showNewVersion={
+              !matchesSource && !savedReviewId && !saved.planStale
+            }
             enabled={
               settled &&
               !saved.planStale &&
               saved.validation.issues.length === 0
             }
           />
-          {source && (
-            <a href={`/storyboards/${source.id}`}>Review source version</a>
-          )}
-        </div>
+        </section>
+        {source && savedReviewId !== source.id && (
+          <section className="studio-card storyboard-status">
+            <h2>Source version</h2>
+            <p>
+              See the saved storyboard that your working copy started from.
+              {!saved.planStale &&
+                !savedReviewId &&
+                " To review your edits, use Save and review above."}
+            </p>
+            <a
+              className="navigation-link"
+              href={`/storyboards/${source.id}?from=editor`}
+            >
+              Review source version
+            </a>
+          </section>
+        )}
+        <details className="studio-card storyboard-status">
+          <summary>Jump to a scene</summary>
+          <nav aria-label="Storyboard scenes">
+            <ol>
+              {plan.scenes.map((scene, index) => (
+                <li key={scene.id}>
+                  <a href={`#scene-${scene.id}`}>
+                    {scene.title || `Scene ${index + 1}`}
+                  </a>
+                </li>
+              ))}
+            </ol>
+          </nav>
+        </details>
+      </aside>
+      <div className="storyboard-main">
+        <details className="studio-card storyboard-fields">
+          <summary>Storyboard title and objective</summary>
+          <label>
+            Storyboard title
+            <input
+              maxLength={100}
+              value={plan.title}
+              onChange={(event) =>
+                setPlan({ ...plan, title: event.target.value })
+              }
+            />
+          </label>
+          <label>
+            Learning objective
+            <textarea
+              rows={2}
+              maxLength={500}
+              value={plan.learningObjective}
+              onChange={(event) =>
+                setPlan({ ...plan, learningObjective: event.target.value })
+              }
+            />
+          </label>
+        </details>
+        {plan.scenes.map((scene, index) => {
+          const path = `editablePlan.scenes.${index}`;
+          const issues = saved.validation.issues.filter(
+            (issue) => issue.path === path || issue.path.startsWith(`${path}.`),
+          );
+          return (
+            <article
+              className="studio-card storyboard-fields storyboard-scene"
+              id={`scene-${scene.id}`}
+              key={scene.id}
+            >
+              <header className="scene-heading">
+                <div>
+                  <p className="scene-label">Scene {index + 1}</p>
+                  <h2>{scene.title || "Untitled scene"}</h2>
+                </div>
+                <span className="studio-metric">
+                  {seconds(words[index])}s estimated
+                </span>
+              </header>
+              {issues.map((issue) => (
+                <p
+                  className="studio-warning"
+                  key={`${issue.path}:${issue.code}`}
+                >
+                  {issueText(issue)}
+                </p>
+              ))}
+              <div className="scene-edit">
+                <ScenePreview visual={scene.visual} />
+                <label>
+                  Narration
+                  <textarea
+                    rows={5}
+                    maxLength={1400}
+                    value={scene.narration}
+                    onChange={(event) =>
+                      updateScene(scene.id, { narration: event.target.value })
+                    }
+                  />
+                </label>
+              </div>
+              <details className="storyboard-fields">
+                <summary>Scene title and on-screen text</summary>
+                <label>
+                  Scene title
+                  <input
+                    maxLength={65}
+                    value={scene.title}
+                    onChange={(event) =>
+                      updateScene(scene.id, { title: event.target.value })
+                    }
+                  />
+                </label>
+                <label>
+                  Kicker
+                  <input
+                    maxLength={35}
+                    value={scene.kicker}
+                    onChange={(event) =>
+                      updateScene(scene.id, { kicker: event.target.value })
+                    }
+                  />
+                </label>
+                <VisualText
+                  visual={scene.visual}
+                  change={(visual) => updateScene(scene.id, { visual })}
+                />
+              </details>
+            </article>
+          );
+        })}
         {source && source.id === saved.sourceStoryboardId && (
           <RevisionPanel
             owner={{ ownerId, projectId }}
@@ -493,7 +573,7 @@ export function StoryboardEditor({
             }
           />
         )}
-      </aside>
+      </div>
     </div>
   );
 }

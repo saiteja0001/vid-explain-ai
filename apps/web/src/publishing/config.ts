@@ -1,11 +1,15 @@
-import { type InstagramConfig, instagramConfig } from "../instagram/config.ts";
+import {
+  type InstagramConfig,
+  instagramConfig,
+  instagramConnectionConfig,
+} from "../instagram/config.ts";
 import { origin } from "../media/protocol.ts";
 
 export function publishingConfig(
   appOrigin: string,
   env: Readonly<Record<string, string | undefined>> = process.env,
 ) {
-  const instagram = instagramConfig(appOrigin, env);
+  const instagram = instagramConnectionConfig(appOrigin, env);
   const gateway = origin(env.MEDIA_GATEWAY_URL);
   const configuredSecret = env.INSTAGRAM_PUBLISH_SCHEDULER_SECRET?.trim();
   const secret =
@@ -17,7 +21,6 @@ export function publishingConfig(
   const schedulerSubject = env.INSTAGRAM_PUBLISH_SCHEDULER_SUBJECT?.trim();
   if (
     env.INSTAGRAM_PUBLISH_ENABLED !== "1" ||
-    env.INSTAGRAM_PUBLISH_STUDIO_ORIGIN?.trim() ||
     !instagram ||
     !gateway?.startsWith("https://") ||
     (env.MEDIA_SERVICE_SECRET?.length ?? 0) < 32 ||

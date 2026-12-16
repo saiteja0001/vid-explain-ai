@@ -14,7 +14,12 @@ const fields = [
 type Inputs = Record<(typeof fields)[number]["key"], string> & {
   voicePreset: string;
 };
-type Draft = Inputs & { revision: number };
+type Draft = Inputs & {
+  revision: number;
+  editablePlan: unknown;
+  sourceStoryboardId: string | null;
+  planStale: boolean;
+};
 const sameInputs = (left: Inputs, right: Inputs) =>
   left.voicePreset === right.voicePreset &&
   fields.every(({ key }) => left[key] === right[key]);
@@ -32,11 +37,13 @@ type FailedSave = {
 
 export function IdeaEditor({
   initial,
+  availableStoryboardId,
   projectId,
   ownerId,
   voice,
 }: {
   initial: Draft;
+  availableStoryboardId: string | null;
   projectId: string;
   ownerId: string;
   voice: { id: string; name: string; previewPath: string };
@@ -263,6 +270,14 @@ export function IdeaEditor({
           projectId={projectId}
           ownerId={ownerId}
           revision={saved.revision}
+          availableStoryboardId={
+            saved.revision === initial.revision ? availableStoryboardId : null
+          }
+          workingStoryboardId={
+            saved.planStale ? null : saved.sourceStoryboardId
+          }
+          hasWorkingStoryboard={Boolean(saved.editablePlan) && !saved.planStale}
+          planStale={saved.planStale}
           canGenerate={
             settled &&
             Boolean(saved.topic.trim()) &&

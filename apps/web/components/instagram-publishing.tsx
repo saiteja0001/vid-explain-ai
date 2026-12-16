@@ -191,6 +191,8 @@ export function InstagramPublishing({
   focusedPublication?: string;
 }) {
   const storageKey = `videxplain:publish:v1:${ownerId}:${video.id}`;
+  const connectionSettingsUrl =
+    settingsUrl ?? `/settings/instagram?project=${video.projectId}`;
   const [connection, setConnection] = useState<Connection>(null);
   const [history, setHistory] = useState<PublishIntentView[]>([]);
   const draftKey = `${storageKey}:schedule-draft`;
@@ -537,7 +539,7 @@ export function InstagramPublishing({
       {enabled && historyReady && !connection?.publishingAvailable && (
         <a
           className="button button-secondary"
-          href={settingsUrl ?? `/settings/instagram?project=${video.projectId}`}
+          href={connectionSettingsUrl}
         >
           {currentAccount ? "Reconnect Instagram" : "Connect Instagram"}
         </a>
@@ -819,7 +821,7 @@ export function InstagramPublishing({
           )}
           {row.state === "paused_auth" && (
             <p>
-              <a href={`/settings/instagram?project=${video.projectId}`}>
+              <a href={connectionSettingsUrl}>
                 Reconnect the approved account in Settings
               </a>
             </p>

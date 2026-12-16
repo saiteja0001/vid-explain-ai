@@ -49,6 +49,15 @@ export type InstagramConfig = NonNullable<
   ReturnType<typeof instagramConfig>
 >;
 
+export function instagramConnectionConfig(
+  origin: string,
+  env: Readonly<Record<string, string | undefined>> = process.env,
+) {
+  return env.INSTAGRAM_PUBLISH_STUDIO_ORIGIN?.trim()
+    ? null
+    : instagramConfig(origin, env);
+}
+
 export function instagramCredentialId(config: InstagramConfig) {
   return config.configurationId
     ? `${config.appId}:${config.configurationId}`

@@ -1,6 +1,7 @@
 import { headers } from "next/headers";
 import { notFound, redirect } from "next/navigation";
 import { MediaLibrary } from "@/components/media-library";
+import { ProjectNavigation } from "@/components/project-navigation";
 import { SiteShell } from "@/components/site-shell";
 import { getWebAuth, readAdmittedSession } from "@/src/auth/runtime";
 import { HttpError } from "@/src/http";
@@ -25,9 +26,10 @@ export default async function MediaPage({
     return (
       <SiteShell
         workspace
+        fullNavigation
         navigation={
-          <a className="navigation-link" href={`/projects/${id.data}/idea`}>
-            Back to idea
+          <a className="navigation-link" href="/dashboard">
+            Project library
           </a>
         }
       >
@@ -35,6 +37,7 @@ export default async function MediaPage({
           <div className="studio-heading">
             <h1>Project media</h1>
             <p>{project.title}</p>
+            <ProjectNavigation projectId={id.data} current="media" />
           </div>
           <MediaLibrary key={id.data} projectId={id.data} ownerId={ownerId} />
         </section>

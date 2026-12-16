@@ -2,7 +2,7 @@
 
 import { type FormEvent, useState } from "react";
 
-export function SignInForm() {
+export function SignInForm({ destination }: { destination: string }) {
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
 
@@ -22,7 +22,7 @@ export function SignInForm() {
         }),
       });
       if (response.ok) {
-        window.location.replace("/dashboard");
+        window.location.replace(destination);
       } else {
         const body = await response.json();
         setError(body.error?.message ?? "Sign-in is temporarily unavailable.");

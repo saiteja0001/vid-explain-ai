@@ -4,6 +4,7 @@ import test from "node:test";
 import { generateKeyPair, SignJWT } from "jose";
 import { type Document, MongoClient } from "mongodb";
 import { applyDatabaseFoundation } from "../src/db/foundation.ts";
+import { instagramConnectionConfig } from "../src/instagram/config.ts";
 import { applyInstagramSchema } from "../src/instagram/migration.ts";
 import {
   beginConnection,
@@ -96,6 +97,13 @@ test("additional Studio hosts can queue publications without running a publisher
   const request = publishingRequestConfig(local, submitter);
   assert.equal(request?.studioOrigin, studio);
   assert.equal(request?.instagram.redirect, `${studio}/api/instagram/callback`);
+  const httpsSubmitter = "https://secondary.example.test";
+  assert.equal(instagramConnectionConfig(httpsSubmitter, submitter), null);
+  assert.equal(
+    publishingRequestConfig(httpsSubmitter, submitter)?.studioOrigin,
+    studio,
+  );
+  assert.equal(instagramConnectionConfig(studio, env)?.redirect, request?.instagram.redirect);
   assert.equal(publishingConfig(local, submitter), null);
   assert.equal(
     publishingConfig(local, {

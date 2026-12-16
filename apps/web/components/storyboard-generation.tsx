@@ -17,6 +17,7 @@ const terminalRejection = new Set([
   "NOT_FOUND",
   "REVISION_CONFLICT",
   "IDEMPOTENCY_KEY_REUSED",
+  "STORYBOARD_ALREADY_EXISTS",
 ]);
 const preAdmissionRejection = new Set([
   "INVALID_DRAFT",
@@ -28,13 +29,16 @@ const preAdmissionRejection = new Set([
 const messages: Record<string, string> = {
   STORYBOARD_INVALID:
     "The planning provider could not produce a storyboard that passed validation.",
-  PROVIDER_RESPONSE_INVALID: "The planning provider returned an incomplete storyboard.",
+  PROVIDER_RESPONSE_INVALID:
+    "The planning provider returned an incomplete storyboard.",
   PROVIDER_OUTCOME_UNKNOWN:
     "The result could not be confirmed. You can start a new request.",
   PROVIDER_CONFIGURATION:
     "The planning provider could not use the configured storyboard model.",
-  PROVIDER_AUTHORIZATION: "The planning provider denied access to the storyboard model.",
-  PROVIDER_LIMIT: "The planning provider reached its usage limit. Try again later.",
+  PROVIDER_AUTHORIZATION:
+    "The planning provider denied access to the storyboard model.",
+  PROVIDER_LIMIT:
+    "The planning provider reached its usage limit. Try again later.",
   PROVIDER_UNAVAILABLE:
     "The planning provider is temporarily unavailable. Your draft is saved. Try generating the storyboard again in a few minutes.",
 };
@@ -50,11 +54,18 @@ function readCommand(key: string): Command | null {
   return command;
 }
 
-function StoryboardHistory({ base }: { base: string }) {
+function StoryboardHistory({
+  base,
+  featured,
+}: {
+  base: string;
+  featured: string | null;
+}) {
   const [rows, setRows] = useState<Entry[]>([]);
   const [cursor, setCursor] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(false);
+  const otherVersions = rows.filter(({ id }) => id !== featured);
 
   async function load(next: string | null) {
     if (loading) return;
@@ -82,9 +93,9 @@ function StoryboardHistory({ base }: { base: string }) {
       }}
     >
       <summary>Storyboard history</summary>
-      {rows.length > 0 && (
+      {otherVersions.length > 0 && (
         <ul>
-          {rows.map((row) => (
+          {otherVersions.map((row) => (
             <li key={row.id}>
               <a href={`/storyboards/${row.id}`}>{row.title}</a>
               {row.stale && " · Earlier draft"}
@@ -94,7 +105,9 @@ function StoryboardHistory({ base }: { base: string }) {
       )}
       {loading && <p role="status">Loading storyboards…</p>}
       {error && <p role="alert">Could not load storyboard history.</p>}
-      {!rows.length && !loading && !error && <p>No saved storyboards.</p>}
+      {!otherVersions.length && !loading && !error && !cursor && (
+        <p>{featured ? "No other saved versions." : "No saved storyboards."}</p>
+      )}
       {(cursor || error) && (
         <button
           className="navigation-link"
@@ -114,11 +127,19 @@ export function StoryboardGeneration({
   ownerId,
   revision,
   canGenerate,
+  availableStoryboardId,
+  workingStoryboardId,
+  hasWorkingStoryboard,
+  planStale,
 }: {
   projectId: string;
   ownerId: string;
   revision: number;
   canGenerate: boolean;
+  availableStoryboardId: string | null;
+  workingStoryboardId: string | null;
+  hasWorkingStoryboard: boolean;
+  planStale: boolean;
 }) {
   const storageKey = `videxplain:storyboard:v1:${ownerId}:${projectId}`;
   const [command, setCommand] = useState<Command | null>(null);
@@ -129,8 +150,22 @@ export function StoryboardGeneration({
   const [needsSignIn, setNeedsSignIn] = useState(false);
   const [readError, setReadError] = useState(false);
   const [refresh, setRefresh] = useState(0);
+  const [checkedRevision, setCheckedRevision] = useState<number | null>(null);
+  const [needsRefresh, setNeedsRefresh] = useState(false);
   const base = `/api/projects/${projectId}`;
   const running = receipt?.state === "running";
+  const readyVersion =
+    (receipt?.sourceDraftRevision === revision ? receipt.storyboardId : null) ??
+    availableStoryboardId;
+  const featured = workingStoryboardId ?? readyVersion;
+  const allowNew =
+    canGenerate &&
+    !hasWorkingStoryboard &&
+    !featured &&
+    !running &&
+    !needsRefresh &&
+    !readError &&
+    checkedRevision === revision;
 
   useEffect(() => {
     try {
@@ -154,6 +189,7 @@ export function StoryboardGeneration({
         );
         if (controller.signal.aborted) return;
         setReceipt(data);
+        setCheckedRevision(revision);
         setReadError(false);
         if (data?.state === "running") timer = window.setTimeout(read, 2_500);
       } catch {
@@ -165,7 +201,7 @@ export function StoryboardGeneration({
       window.clearTimeout(timer);
       controller.abort();
     };
-  }, [base, command, loaded, pending, refresh]);
+  }, [base, command, loaded, pending, refresh, revision]);
 
   function remember(next: Command | null) {
     if (next) sessionStorage.setItem(storageKey, JSON.stringify(next));
@@ -174,7 +210,7 @@ export function StoryboardGeneration({
   }
 
   async function submit() {
-    if (!loaded || pending || (!command && (!canGenerate || running))) return;
+    if (!loaded || pending || (!command && !allowNew)) return;
     const sent = command ?? {
       key: crypto.randomUUID(),
       expectedDraftRevision: revision,
@@ -219,6 +255,7 @@ export function StoryboardGeneration({
         (terminalRejection.has(error.code) ||
           (!command && preAdmissionRejection.has(error.code)))
       ) {
+        if (error.code === "STORYBOARD_ALREADY_EXISTS") setNeedsRefresh(true);
         try {
           remember(null);
         } catch {
@@ -247,16 +284,58 @@ export function StoryboardGeneration({
       aria-labelledby="storyboard-heading"
     >
       <h2 id="storyboard-heading">Storyboard</h2>
-      <button
-        className="navigation-link primary-action"
-        type="button"
-        disabled={!loaded || pending || (!command && (!canGenerate || running))}
-        onClick={submit}
-      >
-        {command && !pending
-          ? "Check storyboard request"
-          : "Generate storyboard"}
-      </button>
+      {command ? (
+        <button
+          className="navigation-link primary-action"
+          type="button"
+          disabled={pending}
+          onClick={submit}
+        >
+          Check storyboard request
+        </button>
+      ) : hasWorkingStoryboard ? (
+        <a
+          className="navigation-link primary-action"
+          href={`/projects/${projectId}/storyboard`}
+        >
+          Open storyboard
+        </a>
+      ) : readyVersion ? (
+        <a
+          className="navigation-link primary-action"
+          href={`/storyboards/${readyVersion}`}
+        >
+          Review storyboard
+        </a>
+      ) : needsRefresh ? (
+        <button
+          className="navigation-link"
+          type="button"
+          onClick={() => window.location.reload()}
+        >
+          Reload storyboard options
+        </button>
+      ) : (
+        !running &&
+        !readError && (
+          <>
+            {planStale && (
+              <p>
+                The idea changed. Create a storyboard for the updated idea or
+                open an earlier version in the history.
+              </p>
+            )}
+            <button
+              className="navigation-link primary-action"
+              type="button"
+              disabled={!loaded || pending || !allowNew}
+              onClick={submit}
+            >
+              {planStale ? "Create updated storyboard" : "Generate storyboard"}
+            </button>
+          </>
+        )
+      )}
       {(pending || running) && (
         <p role="status">
           {pending
@@ -285,16 +364,10 @@ export function StoryboardGeneration({
             "Storyboard generation is temporarily unavailable."}
         </p>
       )}
-      {receipt?.storyboardId && !pending && (
-        <p>
-          <a href={`/storyboards/${receipt.storyboardId}`}>Review storyboard</a>
-          {receipt.sourceDraftRevision !== revision &&
-            " · Saved from an earlier draft"}
-        </p>
-      )}
       <StoryboardHistory
-        key={`${receipt?.storyboardId ?? ""}:${revision}`}
+        key={`${featured ?? ""}:${revision}`}
         base={base}
+        featured={featured}
       />
     </section>
   );

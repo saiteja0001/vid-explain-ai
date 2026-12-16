@@ -37,6 +37,7 @@ import { applyStoryboardVersionSchemas } from "../src/storyboards/version-migrat
 import {
   acceptStoryboard,
   finishStoryboard,
+  insertStoryboard,
 } from "../src/storyboards/repository.ts";
 
 const require = createRequire(import.meta.url);
@@ -237,6 +238,14 @@ test("invite-only accounts, private sessions, throttling and revocation", async 
       (await dashboard("unrelated_cookie=1")).headers.get("location"),
       "/sign-in",
     );
+    const instagramProject = `prj_${randomBytes(16).toString("hex")}`;
+    const instagramSettings = `/settings/instagram?project=${instagramProject}`;
+    const instagramSignIn = `/sign-in?destination=instagram&project=${instagramProject}`;
+    assert.equal(
+      (await request(instagramSettings)).headers.get("location"),
+      instagramSignIn,
+    );
+    assert.ok((await (await request(instagramSignIn)).text()).includes(instagramSettings));
     assert.equal(
       (await post("/api/auth/sign-up/email", { email, password })).status,
       404,
@@ -1031,6 +1040,30 @@ test("invite-only accounts, private sessions, throttling and revocation", async 
       (await (await submitStoryboard()).json()).data,
       storyReceipt,
     );
+    const duplicate = await submitStoryboard(
+      storyInput,
+      randomBytes(16).toString("hex"),
+    );
+    assert.equal(duplicate.status, 409);
+    assert.equal(
+      (await duplicate.json()).error.code,
+      "STORYBOARD_ALREADY_EXISTS",
+    );
+    const ideaWithStoryboard = await request(`/projects/${idea.id}/idea`, {
+      headers: { Cookie: firstCookie },
+    });
+    assert.equal(ideaWithStoryboard.status, 200);
+    const ideaWithStoryboardHtml = await ideaWithStoryboard.text();
+    assert.match(ideaWithStoryboardHtml, />Review storyboard<\/a>/);
+    assert.doesNotMatch(ideaWithStoryboardHtml, />Generate storyboard<\/button>/);
+    const storyboardTab = await request(`/projects/${idea.id}/storyboard`, {
+      headers: { Cookie: firstCookie },
+    });
+    assert.equal(storyboardTab.status, 307);
+    assert.equal(
+      new URL(storyboardTab.headers.get("location") ?? "", origin).pathname,
+      `/storyboards/${storyReceipt.storyboardId}`,
+    );
     assert.equal(
       (await submitStoryboard({ expectedDraftRevision: 1 })).status,
       409,
@@ -1065,14 +1098,22 @@ test("invite-only accounts, private sessions, throttling and revocation", async 
       ),
       { code: 121 },
     );
-    const { data: secondStoryboard } = await (
-      await submitStoryboard(storyInput, randomBytes(16).toString("hex"))
-    ).json();
-    assert.equal(secondStoryboard.state, "completed");
+    // Older projects can have multiple candidates for a draft. Seed one for pagination.
+    const secondStoryboard = await client.withSession((session) =>
+      insertStoryboard(db, session, {
+        ownerId: body.data.user.id,
+        projectId: idea.id,
+        sourceDraftRevision: storyInput.expectedDraftRevision,
+        content: candidate.content,
+        wordCount: candidate.wordCount,
+        plannerConfig: { provider: "manual", model: "none", promptVersion: "fixture" },
+        createdByJobId: `job_${randomBytes(16).toString("hex")}`,
+      }),
+    );
     const firstStoryboardPage = await (
       await projectRequest(`${storyPath}?limit=1`)
     ).json();
-    assert.equal(firstStoryboardPage.data[0].id, secondStoryboard.storyboardId);
+    assert.equal(firstStoryboardPage.data[0].id, secondStoryboard._id);
     const nextStoryboardPage = await (
       await projectRequest(
         `${storyPath}?limit=1&cursor=${encodeURIComponent(firstStoryboardPage.page.nextCursor)}`,
@@ -1464,6 +1505,24 @@ test("invite-only accounts, private sessions, throttling and revocation", async 
       manualVersion.changedSceneIds,
       workingPlan.scenes.map(({ id }: { id: string }) => id),
     );
+    const editorUrl = `/projects/${versionProject.id}/storyboard`;
+    const editorAfterSnapshot = await request(editorUrl, {
+      headers: { Cookie: secondCookie },
+    });
+    assert.equal(editorAfterSnapshot.status, 200);
+    const reviewUrl = `/storyboards/${manualVersion.id}?from=editor`;
+    const editorHtml = await editorAfterSnapshot.text();
+    assert.ok(editorHtml.includes(`href="${reviewUrl}"`));
+    assert.doesNotMatch(editorHtml, />Save and review<\/button>/);
+    const editorReview = await request(reviewUrl, {
+      headers: { Cookie: secondCookie },
+    });
+    assert.equal(editorReview.status, 200);
+    const editorReviewHtml = await editorReview.text();
+    assert.ok(
+      editorReviewHtml.includes(`href="${editorUrl}">Back to editor`),
+    );
+    assert.doesNotMatch(editorReviewHtml, /This is the saved source\./);
     const comparisonPage = await request(`/storyboards/${manualVersion.id}`, {
       headers: { Cookie: secondCookie },
     });

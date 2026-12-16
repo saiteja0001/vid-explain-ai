@@ -2,10 +2,12 @@ import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { InstagramConnection } from "@/components/instagram-connection";
 import { SiteShell } from "@/components/site-shell";
+import { parseAuthOrigin } from "@/src/auth/config";
 import { getWebAuth, readAdmittedSession } from "@/src/auth/runtime";
-import { instagramConfig } from "@/src/instagram/config";
+import { instagramConnectionConfig } from "@/src/instagram/config";
 import { projectId } from "@/src/projects/contracts";
 import { getProject } from "@/src/projects/repository";
+import { publishingRequestConfig } from "@/src/publishing/config";
 
 export const metadata = {
   title: "Instagram connection",
@@ -34,13 +36,29 @@ export default async function InstagramSettingsPage({
     project?: string | string[];
   }>;
 }) {
-  const session = await readAdmittedSession(await headers());
-  if (session.status !== "active") redirect("/sign-in");
-  const { db, config } = await getWebAuth();
   const query = await searchParams;
   const parsed = projectId.safeParse(query.project);
-  const ownedProject = parsed.success
-    ? await getProject(db, session.data.user.id, parsed.data).catch(() => null)
+  const project = parsed.success ? parsed.data : undefined;
+  const authOrigin = parseAuthOrigin(process.env.BETTER_AUTH_URL)?.origin;
+  const studioOrigin = authOrigin
+    ? publishingRequestConfig(authOrigin)?.studioOrigin
+    : undefined;
+  if (studioOrigin) {
+    const path = project
+      ? `/settings/instagram?project=${project}`
+      : "/settings/instagram";
+    redirect(`${studioOrigin}${path}`);
+  }
+
+  const session = await readAdmittedSession(await headers());
+  if (session.status !== "active") {
+    const signIn = new URLSearchParams({ destination: "instagram" });
+    if (project) signIn.set("project", project);
+    redirect(`/sign-in?${signIn}`);
+  }
+  const { db, config } = await getWebAuth();
+  const ownedProject = project
+    ? await getProject(db, session.data.user.id, project).catch(() => null)
     : null;
   const notice =
     typeof query.status === "string" && Object.hasOwn(outcomes, query.status)
@@ -63,7 +81,7 @@ export default async function InstagramSettingsPage({
         </div>
         <InstagramConnection
           ownerId={session.data.user.id}
-          configured={Boolean(instagramConfig(config.origin))}
+          configured={Boolean(instagramConnectionConfig(config.origin))}
           initialNotice={notice}
           returnProjectId={ownedProject?._id}
         />

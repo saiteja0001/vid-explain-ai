@@ -34,6 +34,7 @@ export function ApplyStoryboard({
   revision,
   hasWorkingCopy,
   restore = false,
+  primary = true,
 }: {
   projectId: string;
   ownerId: string;
@@ -42,6 +43,7 @@ export function ApplyStoryboard({
   revision: number;
   hasWorkingCopy: boolean;
   restore?: boolean;
+  primary?: boolean;
 }) {
   const [command, setCommand] = useState<ApplyCommand | null>(null);
   const [storageReady, setStorageReady] = useState(false);
@@ -199,7 +201,9 @@ export function ApplyStoryboard({
           </button>
         ) : (
           <button
-            className="navigation-link primary-action"
+            className={
+              primary ? "navigation-link primary-action" : "navigation-link"
+            }
             type="button"
             disabled={!storageReady || pending}
             onClick={apply}

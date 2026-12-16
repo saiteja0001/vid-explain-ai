@@ -369,11 +369,13 @@ export function SaveStoryboardVersion({
   revision,
   hash,
   enabled,
+  showNewVersion,
 }: {
   owner: Owner;
   revision: number;
   hash: string;
   enabled: boolean;
+  showNewVersion: boolean;
 }) {
   const command = useVersionCommand<DraftInput, { storyboardId: string }>(
     owner,
@@ -391,10 +393,11 @@ export function SaveStoryboardVersion({
     if (response)
       window.location.assign(`/storyboards/${response.storyboardId}`);
   }
+  if (!showNewVersion && !command.command && !command.error) return null;
   return (
     <div className="version-action">
       <button
-        className="navigation-link"
+        className="navigation-link primary-action"
         type="button"
         onClick={save}
         disabled={
@@ -405,7 +408,7 @@ export function SaveStoryboardVersion({
           ? "Saving version…"
           : command.command
             ? "Check save-version request"
-            : "Save edited version"}
+            : "Save and review"}
       </button>
       {command.error && <p role="alert">{command.error}</p>}
     </div>
@@ -461,10 +464,20 @@ export function StoryboardApproval({
   }
   return (
     <section
-      className="studio-card storyboard-fields version-panel"
+      className={
+        enabled && !approved && !confirmed
+          ? "studio-card storyboard-fields version-panel storyboard-next-action"
+          : "studio-card storyboard-fields version-panel"
+      }
       aria-label="Storyboard approval"
     >
-      <h2>Storyboard approval</h2>
+      <h2>{approved || confirmed ? "Approval" : "Review and approve"}</h2>
+      {enabled && !approved && !confirmed && !confirming && (
+        <p>
+          Check the narration and on-screen visuals before approving this
+          version for video generation.
+        </p>
+      )}
       {command.command &&
         command.command.body.storyboardId !== input.storyboardId && (
           <p>The pending approval request is for a different version.</p>

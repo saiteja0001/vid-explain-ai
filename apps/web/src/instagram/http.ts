@@ -5,7 +5,7 @@ import { HttpError, readJson } from "../http";
 import { commandKey, projectId } from "../projects/contracts";
 import { emptyQuery, projectResponse, validate } from "../projects/http";
 import { publishingRequestConfig } from "../publishing/config";
-import { instagramConfig } from "./config";
+import { instagramConnectionConfig } from "./config";
 import { ensureInstagramSchema } from "./migration";
 import {
   exchangeInstagramCode,
@@ -38,7 +38,7 @@ export function connect(request: Request) {
         connectInput,
         await readJson(request),
       );
-      const provider = instagramConfig(config.origin);
+      const provider = instagramConnectionConfig(config.origin);
       if (!provider)
         throw new HttpError(
           503,
@@ -80,7 +80,7 @@ export function connection(request: Request) {
           "SESSION_CHANGED",
           "Sign in with the account that opened this page.",
         );
-      const provider = instagramConfig(config.origin);
+      const provider = instagramConnectionConfig(config.origin);
       const publishing = publishingRequestConfig(config.origin);
       headers.set("X-Instagram-Configured", String(Boolean(provider)));
       headers.set("X-Instagram-Provider", "instagram");
@@ -146,7 +146,7 @@ export async function callback(request: Request) {
     const session = await readAdmittedSession(request.headers);
     if (session.status !== "active") return outcome("session_required");
     const { db, config } = await getWebAuth();
-    const provider = instagramConfig(config.origin);
+    const provider = instagramConnectionConfig(config.origin);
     if (!provider) return outcome("unavailable");
     const query = new URL(request.url).searchParams;
     const state = query.get("state");

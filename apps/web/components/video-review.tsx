@@ -508,7 +508,19 @@ export function VideoReview({
           </section>
         </div>
       ) : (
-        <p role="status">Finished videos will appear here after generation.</p>
+        <section className="studio-card storyboard-next-action">
+          <h2>No video yet</h2>
+          <p>
+            Finished videos will appear here. Open your storyboard to review it
+            and check generation progress.
+          </p>
+          <a
+            className="navigation-link primary-action"
+            href={`/projects/${initial.project.id}/storyboard`}
+          >
+            Go to Storyboard
+          </a>
+        </section>
       )}
       {video && (
         <InstagramPublishing
